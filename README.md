@@ -2,7 +2,43 @@
 
 A theme mod for the Claude desktop app. The background turns into a living field of ASCII glyphs, and hammerhead sharks made of the same glyphs swim through it. Everything runs in a GPU shader, so the glyphs keep changing, the water ripples under your cursor, and a click sends out a splash.
 
-![A glyph shark shading from cyan to pink over a violet glyph field](docs/neon.png)
+![Two glyph hammerheads swimming through a dark glyph field](docs/dark-live.webp)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/ripple-live.webp" alt="Glyphs scattering in a ripple around the cursor"></td>
+    <td width="50%"><img src="docs/ink-live.webp" alt="A dark glyph shark swimming over a light page"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The water follows your cursor</sub></td>
+    <td align="center"><sub>Ink, a light preset</sub></td>
+  </tr>
+</table>
+
+## Looks
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/obsidian.webp" alt="Obsidian: warm and blue sharks on a near-black field"></td>
+    <td width="33%"><img src="docs/neon.webp" alt="Neon: a cyan shark fading to pink on a violet field"></td>
+    <td width="33%"><img src="docs/monochrome.webp" alt="Monochrome: white sharks on a grey field"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Obsidian</sub></td>
+    <td align="center"><sub>Neon</sub></td>
+    <td align="center"><sub>Monochrome</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/paper.webp" alt="Paper: dark sharks on a cream page"></td>
+    <td><img src="docs/snow.webp" alt="Snow: a dark shark on a pale grey page"></td>
+    <td><img src="docs/ink-pane.webp" alt="Ink with the /drift settings pane open"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Paper</sub></td>
+    <td align="center"><sub>Snow</sub></td>
+    <td align="center"><sub>Ink, with the <code>/drift</code> pane open</sub></td>
+  </tr>
+</table>
 
 ## Install
 
