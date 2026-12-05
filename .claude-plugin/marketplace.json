@@ -1,0 +1,6 @@
+{
+  "name": "claude-ascii-drift",
+  "description": "ASCII drift: an animated glyph-field theme with glyph sharks for the Claude desktop app",
+  "owner": { "name": "KlLLHunter", "url": "https://github.com/KlLLHunter" },
+  "plugins": [{ "name": "ascii-drift", "source": "./" }]
+}
