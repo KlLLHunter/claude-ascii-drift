@@ -141,7 +141,8 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
   const pieceW = width / pieces
   const dotX = 0.5 + now.s * width
   const dotY = (1 - now.v) * FIELD_ROWS
-  const hueX = 0.5 + now.h * width
+  // kept inside the strip, so the knob never hangs off its ends
+  const hueX = Math.min(width, Math.max(1, 0.5 + now.h * width))
   const ringOnField = lumOf(hex) > 0.55 ? '#000000' : '#ffffff'
 
   return (
@@ -160,14 +161,16 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
       <Box position="absolute" left={dotX - 1} top={dotY - 0.5 - KNOB_LIFT} width={2} height={1} justifyContent="center" alignItems="center">
         <Text color={ringOnField}>○</Text>
       </Box>
+      {/* the knob: a dot of the hue in a ring, both one glyph size, so they
+          sit on one middle (a smaller dot in a bigger one sat low) */}
       <Box position="absolute" left={hueX - 1} top={STRIP_MID - 0.8 - KNOB_LIFT} width={2} height={1.6} justifyContent="center" alignItems="center">
-        <Text color={props.ring} size="title">
+        <Text color={hexOf(now.h, 1, 1)} size="title">
           ●
         </Text>
       </Box>
       <Box position="absolute" left={hueX - 1} top={STRIP_MID - 0.8 - KNOB_LIFT} width={2} height={1.6} justifyContent="center" alignItems="center">
-        <Text color={hexOf(now.h, 1, 1)} size="body">
-          ●
+        <Text color={props.ring} size="title">
+          ○
         </Text>
       </Box>
       <Box position="absolute" left={width + 1.5} top={0} width={SIDE - 2} height={3.2} backgroundColor={hex} />

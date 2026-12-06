@@ -26,6 +26,14 @@ const mixed = (a: string, b: string, t: number) => {
   const pb = rgbOf(b)
   return `#${pa.map((v, i) => Math.round(v + ((pb[i] ?? 0) - v) * t).toString(16).padStart(2, '0')).join('')}`
 }
+// a ring that stands out from the colour under it: the pane's knob colour,
+// or, on a bar as light as that, a dark one
+const lumOf = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = rgbOf(hex)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+}
+const ringOn = (under: string, knob: string) =>
+  Math.abs(lumOf(under) - lumOf(knob)) > 0.35 ? knob : lumOf(under) > 0.5 ? '#1d2230' : '#f2f2f5'
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / Math.max(b - a, 0.0001)))
   return t * t * (3 - 2 * t)
@@ -91,7 +99,10 @@ const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
           backgroundColor={mixed(props.head, props.tail, smooth(now.from, now.to, (k + 0.5) / count))}
         />
       ))}
-      {[now.from, now.to].map(v => (
+      {/* each knob: a dot of the colour the bar has there, in a ring that
+          stands out from the pane; one glyph size, so both sit on one middle.
+          A plain light dot was lost on a light bar. */}
+      {[now.from, now.to].flatMap(v => [
         <Box
           position="absolute"
           left={0.5 + v * width - 1}
@@ -101,11 +112,24 @@ const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
           justifyContent="center"
           alignItems="center"
         >
-          <Text color={props.knob} size="title">
+          <Text color={mixed(props.head, props.tail, smooth(now.from, now.to, v))} size="title">
             ●
           </Text>
-        </Box>
-      ))}
+        </Box>,
+        <Box
+          position="absolute"
+          left={0.5 + v * width - 1}
+          top={mid - 0.8 - KNOB_LIFT}
+          width={2}
+          height={1.6}
+          justifyContent="center"
+          alignItems="center"
+        >
+          <Text color={ringOn(mixed(props.head, props.tail, smooth(now.from, now.to, v)), props.knob)} size="title">
+            ○
+          </Text>
+        </Box>,
+      ])}
     </Box>
   )
 }

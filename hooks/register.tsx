@@ -554,9 +554,9 @@ const TABS = [
 ] as const
 
 // how wide the column of names beside the controls is
-const LABEL_COLUMNS = 15
+const LABEL_COLUMNS = 13
 // how wide a slider is, in columns, and a colour picker
-const COLUMNS = 24
+const COLUMNS = 22
 const PICKER_COLUMNS = 28
 
 // The knobs as drift.ts's `values` takes them: a shader takes 8 numbers, so
@@ -1256,16 +1256,19 @@ export const register: Register = on => {
               height={7}
             />
           )}
-          {isOpen && (
-            <Input
-              key={`hex-${part.key}-${hex}`}
-              label="Hex: "
-              placeholder="#1a2b3c"
-              submitLabel="применить"
-              value={hex}
-              onSubmit={text => void typeColour(part.key, text)}
-            />
-          )}
+          {isOpen &&
+            field(
+              `hex-${part.key}`,
+              'Hex',
+              <Input
+                key={`hex-${part.key}-${hex}`}
+                label=""
+                placeholder="#1a2b3c"
+                submitLabel="применить"
+                value={hex}
+                onSubmit={text => void typeColour(part.key, text)}
+              />,
+            )}
         </Box>
       )
     }
@@ -1275,9 +1278,10 @@ export const register: Register = on => {
     const paired = sharks === 2 && now.knobs.pair >= 0.5
     const tailRange =
       now.colors.tail === undefined && !(paired && now.colors.tail2 !== undefined) ? undefined : (
-        <Box key="tail-range" flexDirection="column">
-          <Text>{paired ? 'Переход у обеих: от головы к хвосту' : 'Переход: от головы к хвосту'}</Text>
-          {Client !== undefined ? (
+        field(
+          'tail-range',
+          'Переход',
+          Client !== undefined ? (
             <Client
               key="range-tail"
               module="./range.tsx"
@@ -1293,8 +1297,8 @@ export const register: Register = on => {
             />
           ) : (
             <Text dimColor>{`${now.knobs.tailFrom.toFixed(2)} – ${now.knobs.tailTo.toFixed(2)}`}</Text>
-          )}
-        </Box>
+          ),
+        )
       )
 
     // the rain's kind, from its lean and its streaks' length
@@ -1326,13 +1330,47 @@ export const register: Register = on => {
         {title}
       </Text>
     )
-    // a group of settings in a rounded frame, its title on top
-    const card = (key: string, title: string | undefined, children: RenderChildren) => (
-      <Box key={`card-${key}`} flexDirection="column" gap={1} borderStyle="round" borderDimColor paddingX={1} paddingY={0}>
-        {title !== undefined && section(title)}
-        {children}
+    // A group of settings, as a settings app lists them: a quiet title above
+    // a rounded frame, and under it, as quiet, a line on what the group does.
+    const group = (key: string, title: string | undefined, children: RenderChildren, hint?: string) => (
+      <Box key={`group-${key}`} flexDirection="column" gap="xs">
+        {title !== undefined && (
+          <Box key={`group-title-${key}`} paddingX={1}>
+            <Text dimColor size="footnote">
+              {title.toUpperCase()}
+            </Text>
+          </Box>
+        )}
+        <Box key={`group-card-${key}`} flexDirection="column" gap={1} borderStyle="round" borderDimColor paddingX={1} paddingY={0}>
+          {children}
+        </Box>
+        {hint !== undefined && (
+          <Box key={`group-hint-${key}`} paddingX={1}>
+            <Text dimColor size="footnote">
+              {hint}
+            </Text>
+          </Box>
+        )}
       </Box>
     )
+    const groups = (...items: RenderChildren[]) => (
+      <Box key={`groups-${tab}`} flexDirection="column" gap={2}>
+        {items}
+      </Box>
+    )
+    // a choice of a few, beside its name
+    const choice = (
+      key: string,
+      label: string,
+      value: string,
+      options: [string, string][],
+      onSelect: (v: string) => unknown,
+    ) =>
+      field(
+        `sel-${key}`,
+        label,
+        <Select key={key} value={value} options={options.map(([value, label]) => ({ value, label }))} onSelect={v => void onSelect(v)} />,
+      )
     const tab = TABS.some(t => t.id === shownNow.tab) ? (shownNow.tab as string) : TABS[0]!.id
 
     // what the look stands on, whether it has changed, and what can be done
@@ -1388,7 +1426,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        {card(
+        {group(
           'look',
           undefined,
           <Box key="look-box" flexDirection="column" gap={1}>
@@ -1435,184 +1473,176 @@ export const register: Register = on => {
         </Box>
 
         {tab === 'colors' &&
-          card(
-            'colors',
-            undefined,
-            <Box key="colors-box" flexDirection="column" gap={1}>
-              {colorRow(partOf('page'))}
-              {colorRow(partOf('glyph'))}
-              {colorRow(partOf('light'))}
-              {slider(LIGHT)}
-              {slider(GLINT)}
-            </Box>,
+          groups(
+            group(
+              'colours',
+              'Цвета',
+              <Box key="colours-box" flexDirection="column" gap={1}>
+                {colorRow(partOf('page'))}
+                {colorRow(partOf('glyph'))}
+                {colorRow(partOf('light'))}
+              </Box>,
+              'Нажми на цвет, чтобы открыть палитру.',
+            ),
+            group(
+              'light',
+              'Свет',
+              <Box key="light-box" flexDirection="column" gap={1}>
+                {slider(LIGHT)}
+                {slider(GLINT)}
+              </Box>,
+            ),
           )}
 
         {tab === 'sharks' &&
-          card(
-            'sharks',
-            undefined,
-            <Box key="sharks-box" flexDirection="column" gap={1}>
-        {field('sel-sharks', 'Сколько', <Select
-          key="sharks"
-          value={String(sharks)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'одна' },
-            { value: '2', label: 'две' },
-          ]}
-          onSelect={v => void change({ mode: Number(v) + 3 * glass })}
-        />)}
-        {slider(SWIM)}
-        {sharks === 2 && (
-          field('sel-pair', 'Цвета', <Select
-            key="pair"
-            value={String(now.knobs.pair >= 0.5 ? 1 : 0)}
-            options={[
-              { value: '0', label: 'одни на двоих' },
-              { value: '1', label: 'у каждой свои' },
-            ]}
-            onSelect={v => void change({ pair: Number(v) })}
-          />)
-        )}
-        {paired && section('Первая акула')}
-        {colorRow(partOf('shark'))}
-        {colorRow(partOf('tail'))}
-        {paired && section('Вторая акула')}
-        {paired && colorRow(partOf('shark2'))}
-        {paired && colorRow(partOf('tail2'))}
-        {tailRange}
-        {more('shark-more', shownNow.sharkMore, () => void unfold({ sharkMore: !shownNow.sharkMore }))}
-        {shownNow.sharkMore && (
-          <Box key="shark-more-box" flexDirection="column" gap={1}>
-            {slider(GLOW)}
-            {slider(RIM)}
-            {slider(SHEEN)}
-            {slider(OUTLINE)}
-          </Box>
-        )}
-
-            </Box>,
+          groups(
+            group(
+              'sharks',
+              'Акулы',
+              <Box key="sharks-box" flexDirection="column" gap={1}>
+                {choice('sharks', 'Сколько', String(sharks), [['0', 'нет'], ['1', 'одна'], ['2', 'две']], v =>
+                  change({ mode: Number(v) + 3 * glass }),
+                )}
+                {slider(SWIM)}
+                {sharks === 2 &&
+                  choice('pair', 'Цвета', String(now.knobs.pair >= 0.5 ? 1 : 0), [['0', 'одни на двоих'], ['1', 'у каждой свои']], v =>
+                    change({ pair: Number(v) }),
+                  )}
+              </Box>,
+            ),
+            group(
+              'paint',
+              paired ? 'Первая акула' : 'Окраска',
+              <Box key="paint-box" flexDirection="column" gap={1}>
+                {colorRow(partOf('shark'))}
+                {colorRow(partOf('tail'))}
+                {!paired && tailRange}
+              </Box>,
+              now.colors.tail === undefined ? 'Задай хвосту свой цвет, и акула плавно перейдёт в него от головы.' : undefined,
+            ),
+            paired &&
+              group(
+                'paint2',
+                'Вторая акула',
+                <Box key="paint2-box" flexDirection="column" gap={1}>
+                  {colorRow(partOf('shark2'))}
+                  {colorRow(partOf('tail2'))}
+                  {tailRange}
+                </Box>,
+                tailRange !== undefined ? 'Переход от головы к хвосту общий для обеих.' : undefined,
+              ),
+            group(
+              'shark-more',
+              undefined,
+              <Box key="shark-more-box" flexDirection="column" gap={1}>
+                {more('shark-more', shownNow.sharkMore, () => void unfold({ sharkMore: !shownNow.sharkMore }))}
+                {shownNow.sharkMore && slider(GLOW)}
+                {shownNow.sharkMore && slider(RIM)}
+                {shownNow.sharkMore && slider(SHEEN)}
+                {shownNow.sharkMore && slider(OUTLINE)}
+              </Box>,
+            ),
           )}
 
         {tab === 'water' &&
-          card(
-            'water',
-            undefined,
-            <Box key="water-box" flexDirection="column" gap={1}>
-            {field('sel-glass', 'Вода', <Select
-              key="glass"
-              value={String(glass)}
-              options={[
-                { value: '0', label: 'символами' },
-                { value: '1', label: 'как стекло' },
-              ]}
-              onSelect={v => void change({ mode: sharks + 3 * Number(v) })}
-            />)}
-              {slider(RIPPLE)}
-              {slider(SPLASH)}
-              {section('Жизнь в воде (бета)')}
-        {field('sel-bubbles', 'Пузырьки', <Select
-          key="bubbles"
-          value={String(now.knobs.bubbles >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'поднимаются' },
-          ]}
-          onSelect={v => void change({ bubbles: Number(v) })}
-        />)}
-        {field('sel-kelp', 'Водоросли', <Select
-          key="kelp"
-          value={String(now.knobs.kelp >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'качаются на дне' },
-          ]}
-          onSelect={v => void change({ kelp: Number(v) })}
-        />)}
-
-            </Box>,
+          groups(
+            group(
+              'water',
+              'Вода',
+              <Box key="water-box" flexDirection="column" gap={1}>
+                {choice('glass', 'Вид', String(glass), [['0', 'символами'], ['1', 'как стекло']], v =>
+                  change({ mode: sharks + 3 * Number(v) }),
+                )}
+                {slider(RIPPLE)}
+                {slider(SPLASH)}
+              </Box>,
+            ),
+            group(
+              'life',
+              'Жизнь в воде · бета',
+              <Box key="life-box" flexDirection="column" gap={1}>
+                {choice('bubbles', 'Пузырьки', String(now.knobs.bubbles >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'поднимаются']], v =>
+                  change({ bubbles: Number(v) }),
+                )}
+                {choice('kelp', 'Водоросли', String(now.knobs.kelp >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'качаются на дне']], v =>
+                  change({ kelp: Number(v) }),
+                )}
+              </Box>,
+              'Пузырьки и водоросли обходят акул стороной.',
+            ),
           )}
 
         {tab === 'rain' &&
-          card(
-            'rain',
-            undefined,
-            <Box key="rain-tab" flexDirection="column" gap={1}>
-        {field('sel-rain', 'По бокам от текста', <Select
-          key="rain"
-          value={String(now.knobs.rain >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'идёт' },
-          ]}
-          onSelect={v => void change({ rain: Number(v) })}
-        />)}
-        {now.knobs.rain >= 0.5 && (
-          <Box key="rain-box" flexDirection="column" gap={1}>
-            {field('sel-rain-kind', 'Вид', <Select
-              key="rain-kind"
-              value={rainKind}
-              options={[
-                { value: 'right', label: 'косой /' },
-                { value: 'straight', label: 'прямой |' },
-                { value: 'left', label: 'косой \\' },
-                { value: 'drops', label: 'только капли' },
-                ...(rainKind === 'own' ? [{ value: 'own', label: 'свой наклон' }] : []),
-              ]}
-              onSelect={v => void pickRainKind(v)}
-            />)}
-            {slider(DENSITY)}
-            {colorRow(partOf('drops'))}
-          </Box>
-        )}
-        {now.knobs.rain >= 0.5 && (
-          <Box key="rain-hits-box" flexDirection="column" gap={1}>
-            {section('Когда капля падает')}
-            {field('sel-rain-splash', 'Брызги', <Select
-              key="rain-splash"
-              value={String(now.knobs.rainSplash >= 0.5 ? 1 : 0)}
-              options={[
-                { value: '1', label: 'есть' },
-                { value: '0', label: 'нет' },
-              ]}
-              onSelect={v => void change({ rainSplash: Number(v) })}
-            />)}
-            {slider(RING_SIZE)}
-            {slider(RING_TIME)}
-            {colorRow(partOf('rings'))}
-            {more('rain-more', shownNow.rainMore === true, () => void unfold({ rainMore: shownNow.rainMore !== true }))}
-            {shownNow.rainMore === true && (
-              <Box key="rain-more-box" flexDirection="column" gap={1}>
-                {slider(LEAN)}
-                {slider(LENGTH)}
-                {slider(STIR)}
-              </Box>
-            )}
-          </Box>
-        )}
-
-            </Box>,
+          groups(
+            group(
+              'rain',
+              'Дождь · бета',
+              <Box key="rain-box" flexDirection="column" gap={1}>
+                {choice('rain', 'Дождь', String(now.knobs.rain >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'идёт']], v =>
+                  change({ rain: Number(v) }),
+                )}
+                {now.knobs.rain >= 0.5 &&
+                  choice(
+                    'rain-kind',
+                    'Вид',
+                    rainKind,
+                    [
+                      ['right', 'косой /'],
+                      ['straight', 'прямой |'],
+                      ['left', 'косой \\'],
+                      ['drops', 'только капли'],
+                      ...(rainKind === 'own' ? [['own', 'свой наклон'] as [string, string]] : []),
+                    ],
+                    v => pickRainKind(v),
+                  )}
+                {now.knobs.rain >= 0.5 && slider(DENSITY)}
+                {now.knobs.rain >= 0.5 && colorRow(partOf('drops'))}
+              </Box>,
+              'Идёт слева и справа от текста, не попадая ни на текст, ни на акул.',
+            ),
+            now.knobs.rain >= 0.5 &&
+              group(
+                'rain-hits',
+                'Когда капля падает',
+                <Box key="rain-hits-box" flexDirection="column" gap={1}>
+                  {choice('rain-splash', 'Брызги', String(now.knobs.rainSplash >= 0.5 ? 1 : 0), [['1', 'есть'], ['0', 'нет']], v =>
+                    change({ rainSplash: Number(v) }),
+                  )}
+                  {slider(RING_SIZE)}
+                  {slider(RING_TIME)}
+                  {colorRow(partOf('rings'))}
+                </Box>,
+                'Размер колец 0 — без колец.',
+              ),
+            now.knobs.rain >= 0.5 &&
+              group(
+                'rain-more',
+                undefined,
+                <Box key="rain-more-box" flexDirection="column" gap={1}>
+                  {more('rain-more', shownNow.rainMore === true, () => void unfold({ rainMore: shownNow.rainMore !== true }))}
+                  {shownNow.rainMore === true && slider(LEAN)}
+                  {shownNow.rainMore === true && slider(LENGTH)}
+                  {shownNow.rainMore === true && slider(STIR)}
+                </Box>,
+                shownNow.rainMore === true ? 'Длина струй 0 — только капли. Волны от капель расходятся по всей воде, как от клика.' : undefined,
+              ),
           )}
 
         {tab === 'glyphs' &&
-          card(
-            'glyphs',
-            undefined,
-            <Box key="glyphs-box" flexDirection="column" gap={1}>
-        {field('sel-style', 'Вид', <Select
-          key="style"
-          value={String(now.knobs.style >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'символы' },
-            { value: '1', label: 'блоки' },
-          ]}
-          onSelect={v => void change({ style: Number(v) })}
-        />)}
-        {slider(BRIGHT)}
-        {slider(SHADE)}
-
-              {slider(PACE)}
-            </Box>,
+          groups(
+            group(
+              'glyphs',
+              'Символы',
+              <Box key="glyphs-box" flexDirection="column" gap={1}>
+                {choice('style', 'Вид', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'символы'], ['1', 'блоки']], v =>
+                  change({ style: Number(v) }),
+                )}
+                {slider(BRIGHT)}
+                {slider(SHADE)}
+                {slider(PACE)}
+              </Box>,
+              'Под текстом — насколько поле притихает под колонкой чата.',
+            ),
           )}
       </Box>
     )
