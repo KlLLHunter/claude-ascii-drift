@@ -5,8 +5,9 @@ between its `// CELLS` markers. Usage: python tools/gen_atlas.py
 
 Nothing in the atlas moves: the shader reads it as a texture and swaps glyphs
 per cell. It is also the scene the app shows on its own while the shader
-loads, under Reduce Motion, or when the shader cannot play, so it has to look
-like a finished, even field: no band or stripe anywhere.
+loads, under Reduce Motion, or when the shader cannot play, so drawn alone it
+has to show as the bare page: no background of its own, glyphs in the page
+colour.
 
 The shader needs cells that hold one known glyph: the water's ~ = - . and
 the dense glyphs the sharks are made of. They are not rows of their own (those
@@ -30,8 +31,11 @@ BASE = 22.5  # baseline inside a cell, so glyphs sit within their row
 COLS = int(W // CW)  # 197
 ROWS = int(H // CH)  # 60
 GLYPHS = "0123456789:.=+*#%|~^-_!?"
-BG = "#0b0b0e"
-FG = "#6b7084"
+# No background, and the glyphs in a stand-in colour that register.tsx
+# swaps for the page colour in use: drawn alone, the atlas is the bare page
+# with its glyphs all but invisible on it, and the shader reads each glyph
+# from its coverage (alpha), not its colour.
+FG = "#010203"
 
 WATER = "~=-."  # crest, flank, swell, trough
 WATER_EACH = 16
@@ -69,7 +73,6 @@ texts = [
 svg = (
     f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">'
     f"<style>text{{font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;font-size:{FS}px;white-space:pre;fill:{FG}}}</style>"
-    f'<rect width="{W}" height="{H}" fill="{BG}"/>'
     f'{"".join(texts)}'
     "</svg>"
 )

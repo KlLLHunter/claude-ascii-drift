@@ -55,8 +55,6 @@ const MIN_CELL_PX = 11
 // The space the shark swims in: a 4800 x 2700 page sliced to fill the window.
 const VW = 4800
 const VH = 2700
-// The atlas colors: page and glyph, as gen_atlas.py paints them.
-const FG_LUM = 0.44
 // The shark's scale: 1 is about 640 page units nose to tail.
 const S = 2.175
 // Atlas cells that hold one known glyph: WATER_EACH for each of the water's
@@ -247,12 +245,12 @@ function atlasUv(q: vec2): vec2 {
 // How much glyph ink the atlas has at a point of it, 0 to 1. Only the middle
 // of a cell is read, so no neighbour's overhang comes along.
 function ink(q: vec2, local: vec2): number {
+  // the atlas has no background: a glyph is where it covers the page
   const c = scene.sample(atlasUv(q))
-  const lum = dot(vec3(c.rgb), vec3(0.299, 0.587, 0.114))
   const inside =
     smoothstep(0.6, 1.5, local.x) * (1 - smoothstep(ACW - 1.5, ACW - 0.6, local.x)) *
     smoothstep(0.75, 2.2, local.y) * (1 - smoothstep(ACH - 2.2, ACH - 0.75, local.y))
-  return clamp((lum - 0.045) / (FG_LUM - 0.045), 0, 1) * inside
+  return clamp(c.a, 0, 1) * inside
 }
 
 // The distance from p to a tapered capsule from a (radius ra) to b (radius rb).

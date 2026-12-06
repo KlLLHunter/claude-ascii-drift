@@ -610,8 +610,10 @@ export const register: Register = on => {
       return next(e)
     }
     const { Shader, Svg } = $.ui.resolve(e)
-    const source = await read($, scene)
     const now = whole(await read($, settings))
+    // the atlas's glyphs in the page colour (see tools/gen_atlas.py), so it
+    // shows as the bare page while the shader loads
+    const source = (await read($, scene)).split('#010203').join(paintOf(now).page)
 
     // The Svg is a still field of glyphs; the shader animates it on the GPU.
     return (
