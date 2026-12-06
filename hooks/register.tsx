@@ -33,8 +33,8 @@ const BASE: Knobs = {
   sheen: 0.6,
   sharkLight: 0,
   style: 0,
-  bubbles: 1,
-  kelp: 1,
+  bubbles: 0,
+  kelp: 0,
 }
 
 const LOOKS: Look[] = [
@@ -1039,7 +1039,7 @@ export const register: Register = on => {
         {slider(SHEEN)}
         {slider(OUTLINE)}
 
-        {section('Подводная жизнь')}
+        {section('Подводная жизнь (бета)')}
         <Select
           key="bubbles"
           label="Пузырьки: "

@@ -55,6 +55,10 @@ The glyphs can also be drawn as solid blocks: every cell of the field becomes a 
   </tr>
 </table>
 
+### Sea life (beta)
+
+Off by default. Under **Sea life (beta)** in `/drift` you can switch on rising bubbles and swaying kelp on the sea floor. Both are drawn with the same glyphs and keep clear of the sharks.
+
 ## Install
 
 At the prompt of a Claude Code session:
