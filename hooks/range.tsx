@@ -2,20 +2,48 @@
 // takes along its length, head at the left, and two knobs, where the shading
 // starts and where it ends. Press near a knob and drag it; each new pair is
 // posted to the hooks module, and once more, marked done, when let go.
-import type { ClientModule } from 'claude-code'
+import type { ClientElements, ClientModule } from 'claude-code'
+
+// the shared thumb, kept in each surface module so none imports another
+const roundCell = (n: number) => Math.round(n * 100) / 100
+const TRACK_INSET = 1
+
+// Radii are in columns. A row is about two columns tall on the drawing surface.
+function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: string) {
+  const disc = (radius: number, strips: number, backgroundColor: string) =>
+    Array.from({ length: strips }, (_, i) => {
+      const pitch = 2 * radius / strips
+      const dy = (i + 0.5) * pitch - radius
+      const dx = Math.sqrt(radius * radius - dy * dy)
+      const left = roundCell(cx - dx)
+      const top = roundCell(cy + (i * pitch - radius) / 2)
+      return (
+        <Box
+          position="absolute"
+          left={left}
+          top={top}
+          width={roundCell(roundCell(cx + dx) - left)}
+          height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+          backgroundColor={backgroundColor}
+        />
+      )
+    })
+
+  return [...disc(0.75, 15, '#222830'), ...disc(0.55, 11, '#f4f5f6'), ...disc(0.35, 7, colour)]
+}
+
 
 // from, to: where the shading starts and ends, 0 the head, 1 the tail tip.
-// head, tail: the two colours. knob: the knobs' colour.
-export type RangeProps = { from: number; to: number; head: string; tail: string; knob: string }
+// head, tail: the two colours.
+export type RangeProps = { from: number; to: number; head: string; tail: string }
 type Dragged = { from: number; to: number; was: string; upAt: number }
 const SETTLE_MS = 1500
 
 // the least gap between the knobs, and the step they snap to
 const GAP = 0.05
 const STEP = 0.01
-const BAR = 0.45
-const PIECES = 3
-const KNOB_LIFT = 0.14
+const BAR = 0.36
+const TRACK_PIECES = 96
 
 let held: '' | 'from' | 'to' = ''
 let sent = ''
@@ -26,24 +54,16 @@ const mixed = (a: string, b: string, t: number) => {
   const pb = rgbOf(b)
   return `#${pa.map((v, i) => Math.round(v + ((pb[i] ?? 0) - v) * t).toString(16).padStart(2, '0')).join('')}`
 }
-// a ring that stands out from the colour under it: the pane's knob colour,
-// or, on a bar as light as that, a dark one
-const lumOf = (hex: string) => {
-  const [r = 0, g = 0, b = 0] = rgbOf(hex)
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255
-}
-const ringOn = (under: string, knob: string) =>
-  lumOf(knob) > 0.5 ? (lumOf(under) > 0.6 ? '#1d2230' : knob) : lumOf(under) < 0.4 ? '#f2f2f5' : knob
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / Math.max(b - a, 0.0001)))
   return t * t * (3 - 2 * t)
 }
 
 const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
-  const { Box, Text } = surface.elements
-  const columns = surface.columns > 0 ? surface.columns : 24
+  const { Box } = surface.elements
+  const columns = surface.columns > 0 ? surface.columns : 34
   const rows = surface.rows > 0 ? surface.rows : 2
-  const width = Math.max(columns - 1, 6)
+  const width = Math.max(1, columns - 2 * TRACK_INSET)
   const key = `${props.from}|${props.to}`
   const dragged = surface.state
   const fresh =
@@ -51,7 +71,7 @@ const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
   const now = fresh ? dragged : props
 
   surface.onPointer(event => {
-    const x = Math.min(1, Math.max(0, ((event.fine?.x ?? event.x + 0.5) - 0.5) / width))
+    const x = Math.min(1, Math.max(0, ((event.fine?.x ?? event.x + 0.5) - TRACK_INSET) / width))
 
     if (event.type === 'down') {
       held = Math.abs(x - now.from) <= Math.abs(x - now.to) && x <= now.to ? 'from' : 'to'
@@ -84,51 +104,22 @@ const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
   })
 
   const mid = rows / 2
-  const count = width * PIECES
-  const piece = width / count
+  const piece = width / TRACK_PIECES
 
   return (
     <Box position="relative" width={columns} height={rows}>
-      {Array.from({ length: count }, (_, k) => (
+      {Array.from({ length: TRACK_PIECES }, (_, k) => (
         <Box
           position="absolute"
-          left={0.5 + k * piece}
-          top={mid - BAR / 2}
-          width={piece + 0.02}
+          left={roundCell(TRACK_INSET + k * piece)}
+          top={roundCell(mid - BAR / 2)}
+          width={roundCell(roundCell((k + 1) * piece) - roundCell(k * piece))}
           height={BAR}
-          backgroundColor={mixed(props.head, props.tail, smooth(now.from, now.to, (k + 0.5) / count))}
+          backgroundColor={mixed(props.head, props.tail, smooth(now.from, now.to, (k + 0.5) / TRACK_PIECES))}
         />
       ))}
-      {/* each knob: a light dot, ringed dark where the bar under it is as
-          light, so it is never lost; one glyph size, so both sit on one middle */}
-      {[now.from, now.to].flatMap(v => [
-        <Box
-          position="absolute"
-          left={0.5 + v * width - 1}
-          top={mid - 0.8 - KNOB_LIFT}
-          width={2}
-          height={1.6}
-          justifyContent="center"
-          alignItems="center"
-        >
-          <Text color={props.knob} size="title">
-            ●
-          </Text>
-        </Box>,
-        <Box
-          position="absolute"
-          left={0.5 + v * width - 1}
-          top={mid - 0.8 - KNOB_LIFT}
-          width={2}
-          height={1.6}
-          justifyContent="center"
-          alignItems="center"
-        >
-          <Text color={ringOn(mixed(props.head, props.tail, smooth(now.from, now.to, v)), props.knob)} size="title">
-            ○
-          </Text>
-        </Box>,
-      ])}
+      {thumb(Box, TRACK_INSET + now.from * width, mid, props.head)}
+      {thumb(Box, TRACK_INSET + now.to * width, mid, props.tail)}
     </Box>
   )
 }

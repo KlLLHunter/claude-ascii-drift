@@ -1,34 +1,48 @@
-// A colour picker: a field of saturation (left to right) and brightness (top
-// to bottom) at the hue in use, a strip of every hue under it, and beside them
-// a square of the colour picked with its hex. Press in the field or on the
-// strip and drag; each new colour is posted to the hooks module as #rrggbb,
-// and once more, marked done, when the button comes up.
-import type { ClientModule } from 'claude-code'
+// Drag across the saturation/value field or the hue strip to choose a colour.
+import type { ClientElements, ClientModule } from 'claude-code'
 
-// hex: the colour in use. ring: the strip's knob ring, one that stands out on
-// the pane.
-export type PickerProps = { hex: string; ring: string }
+// the shared thumb, kept in each surface module so none imports another
+const roundCell = (n: number) => Math.round(n * 100) / 100
+const TRACK_INSET = 1
+
+// Radii are in columns. A row is about two columns tall on the drawing surface.
+function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: string) {
+  const disc = (radius: number, strips: number, backgroundColor: string) =>
+    Array.from({ length: strips }, (_, i) => {
+      const pitch = 2 * radius / strips
+      const dy = (i + 0.5) * pitch - radius
+      const dx = Math.sqrt(radius * radius - dy * dy)
+      const left = roundCell(cx - dx)
+      const top = roundCell(cy + (i * pitch - radius) / 2)
+      return (
+        <Box
+          position="absolute"
+          left={left}
+          top={top}
+          width={roundCell(roundCell(cx + dx) - left)}
+          height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+          backgroundColor={backgroundColor}
+        />
+      )
+    })
+
+  return [...disc(0.75, 15, '#222830'), ...disc(0.55, 11, '#f4f5f6'), ...disc(0.35, 7, colour)]
+}
+
+
+export type PickerProps = { hex: string }
 // h, s, v: where the knobs were dragged, each 0 to 1; from: the props' hex
 // then, so a change from elsewhere (hex typed, the template's colour) wins;
 // upAt: when it was let go, 0 while held (see slider.tsx)
 type Dragged = { h: number; s: number; v: number; from: string; upAt: number }
 const SETTLE_MS = 1500
 
-// the field's size in rows, the strip's middle and thickness, and the
-// columns kept at the right for the square and its hex
-const FIELD_ROWS = 5
-const STRIP_MID = 6.1
-const STRIP = 0.45
-const SIDE = 9
-// pieces of colour per column and per row the field is drawn in: a drawn
-// tree may serialize to 100000 characters at most, and each piece is a Box
-const PER_COL = 1
-const PER_ROW = 3
-const PER_COL_STRIP = 2
-// a position rounded, so the tree stays short
-const r2 = (v: number) => Math.round(v * 100) / 100
-// how far a "●" glyph is raised to sit on its line's middle
-const KNOB_LIFT = 0.14
+// Fixed tile counts bound the serialized tree independently of the available width.
+const FIELD_COLS = 28
+const FIELD_ROWS = 14
+const HUE_PIECES = 48
+const FIELD_TOP = 0.5
+const STRIP_HEIGHT = 0.3
 
 const hex2 = (v: number) =>
   Math.round(Math.min(1, Math.max(0, v)) * 255)
@@ -55,21 +69,18 @@ const hsvOf = (hex: string) => {
     c === 0 ? 0 : v === R ? ((G - B) / c + 6) % 6 : v === G ? (B - R) / c + 2 : (R - G) / c + 4
   return { h: h / 6, s: v === 0 ? 0 : c / v, v }
 }
-const lumOf = (hex: string) => {
-  const { r, g, b } = { r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) }
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255
-}
-
 // whether the field or the strip is held, kept here, as a move may come before
 // the state; and the last colour sent
 let held: '' | 'field' | 'strip' = ''
 let sent = ''
 
 const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
-  const { Box, Text } = surface.elements
-  const columns = surface.columns > 0 ? surface.columns : 28
-  const rows = surface.rows > 0 ? surface.rows : 7
-  const width = Math.max(columns - SIDE, 8)
+  const { Box } = surface.elements
+  const columns = surface.columns > 0 ? surface.columns : 34
+  const rows = surface.rows > 0 ? surface.rows : 6
+  const width = Math.max(1, columns - 2 * TRACK_INSET)
+  const fieldHeight = rows - 2
+  const stripMid = rows - 0.5
 
   // a drag shows at once; the hooks module's answer, or a change from
   // elsewhere, wins once it is let go
@@ -87,7 +98,7 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
     const y = event.fine?.y ?? event.y + 0.5
 
     if (event.type === 'down') {
-      held = x > width + 0.5 ? '' : y < FIELD_ROWS + 0.3 ? 'field' : 'strip'
+      held = y <= FIELD_TOP + fieldHeight + 0.38 ? 'field' : y >= stripMid - 0.5 ? 'strip' : ''
       sent = ''
     }
     // a held pointer never crosses in, so an `enter` means a lost `up`
@@ -97,10 +108,10 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
     if (held === '' || (event.type !== 'down' && event.type !== 'move' && event.type !== 'up')) {
       return
     }
-    const across = Math.min(1, Math.max(0, (x - 0.5) / width))
+    const across = Math.min(1, Math.max(0, (x - TRACK_INSET) / width))
     const next =
       held === 'field'
-        ? { h: now.h, s: across, v: 1 - Math.min(1, Math.max(0, y / FIELD_ROWS)) }
+        ? { h: now.h, s: across, v: 1 - Math.min(1, Math.max(0, (y - FIELD_TOP) / fieldHeight)) }
         : { h: Math.min(across, 0.999), s: now.s, v: now.v }
     const hex = hexOf(next.h, next.s, next.v)
     const isUp = event.type === 'up'
@@ -117,66 +128,45 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
     }
   })
 
-  const hex = hexOf(now.h, now.s, now.v)
-  const cols = width * PER_COL
-  const cellW = width / cols
-  const cellH = 1 / PER_ROW
+  const cellW = width / FIELD_COLS
+  const cellH = fieldHeight / FIELD_ROWS
   const field = []
 
-  for (let j = 0; j < FIELD_ROWS * PER_ROW; j++) {
-    for (let i = 0; i < cols; i++) {
+  for (let j = 0; j < FIELD_ROWS; j++) {
+    const top = roundCell(FIELD_TOP + j * cellH)
+    for (let i = 0; i < FIELD_COLS; i++) {
+      const left = roundCell(TRACK_INSET + i * cellW)
       field.push(
         <Box
           position="absolute"
-          left={r2(0.5 + i * cellW)}
-          top={r2(j * cellH)}
-          width={r2(cellW + 0.02)}
-          height={r2(cellH + 0.02)}
-          backgroundColor={hexOf(now.h, (i + 0.5) / cols, 1 - (j + 0.5) / (FIELD_ROWS * PER_ROW))}
+          left={left}
+          top={top}
+          width={roundCell(roundCell(TRACK_INSET + (i + 1) * cellW) - left)}
+          height={roundCell(roundCell(FIELD_TOP + (j + 1) * cellH) - top)}
+          backgroundColor={hexOf(now.h, i / (FIELD_COLS - 1), 1 - j / (FIELD_ROWS - 1))}
         />,
       )
     }
   }
-  const pieces = width * PER_COL_STRIP
-  const pieceW = width / pieces
-  const dotX = 0.5 + now.s * width
-  const dotY = (1 - now.v) * FIELD_ROWS
-  // kept inside the strip, so the knob never hangs off its ends
-  const hueX = Math.min(width, Math.max(1, 0.5 + now.h * width))
-  const ringOnField = lumOf(hex) > 0.55 ? '#000000' : '#ffffff'
 
   return (
     <Box position="relative" width={columns} height={rows}>
       {field}
-      {Array.from({ length: pieces }, (_, k) => (
-        <Box
-          position="absolute"
-          left={r2(0.5 + k * pieceW)}
-          top={STRIP_MID - STRIP / 2}
-          width={r2(pieceW + 0.02)}
-          height={STRIP}
-          backgroundColor={hexOf((k + 0.5) / pieces, 1, 1)}
-        />
-      ))}
-      <Box position="absolute" left={dotX - 1} top={dotY - 0.5 - KNOB_LIFT} width={2} height={1} justifyContent="center" alignItems="center">
-        <Text color={ringOnField}>○</Text>
-      </Box>
-      {/* the knob: a dot of the hue in a ring, both one glyph size, so they
-          sit on one middle (a smaller dot in a bigger one sat low) */}
-      <Box position="absolute" left={hueX - 1} top={STRIP_MID - 0.8 - KNOB_LIFT} width={2} height={1.6} justifyContent="center" alignItems="center">
-        <Text color={hexOf(now.h, 1, 1)} size="title">
-          ●
-        </Text>
-      </Box>
-      <Box position="absolute" left={hueX - 1} top={STRIP_MID - 0.8 - KNOB_LIFT} width={2} height={1.6} justifyContent="center" alignItems="center">
-        <Text color={props.ring} size="title">
-          ○
-        </Text>
-      </Box>
-      <Box position="absolute" left={width + 1.5} top={0} width={SIDE - 2} height={3.2} backgroundColor={hex} />
-      <Box position="absolute" left={width + 1.5} top={3.6} width={SIDE - 1.5} height={1}>
-        <Text>{hex}</Text>
-      </Box>
+      {Array.from({ length: HUE_PIECES }, (_, i) => {
+        const left = roundCell(TRACK_INSET + i * width / HUE_PIECES)
+        return (
+          <Box
+            position="absolute"
+            left={left}
+            top={roundCell(stripMid - STRIP_HEIGHT / 2)}
+            width={roundCell(roundCell(TRACK_INSET + (i + 1) * width / HUE_PIECES) - left)}
+            height={STRIP_HEIGHT}
+            backgroundColor={hexOf(i / (HUE_PIECES - 1), 1, 1)}
+          />
+        )
+      })}
+      {thumb(Box, TRACK_INSET + now.s * width, FIELD_TOP + (1 - now.v) * fieldHeight, hexOf(now.h, now.s, now.v))}
+      {thumb(Box, TRACK_INSET + now.h * width, stripMid, hexOf(now.h, 1, 1))}
     </Box>
   )
 }

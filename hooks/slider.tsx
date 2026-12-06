@@ -2,10 +2,39 @@
 // The whole region takes the pointer: press anywhere and drag. The knob and the
 // number follow the pointer here, on the drawing thread; each new step is
 // posted to the hooks module, and letting go posts it once more, marked done.
-import type { ClientModule } from 'claude-code'
+import type { ClientElements, ClientModule } from 'claude-code'
+
+// the shared thumb, kept in each surface module so none imports another
+const roundCell = (n: number) => Math.round(n * 100) / 100
+const TRACK_INSET = 1
+
+// Radii are in columns. A row is about two columns tall on the drawing surface.
+function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: string) {
+  const disc = (radius: number, strips: number, backgroundColor: string) =>
+    Array.from({ length: strips }, (_, i) => {
+      const pitch = 2 * radius / strips
+      const dy = (i + 0.5) * pitch - radius
+      const dx = Math.sqrt(radius * radius - dy * dy)
+      const left = roundCell(cx - dx)
+      const top = roundCell(cy + (i * pitch - radius) / 2)
+      return (
+        <Box
+          position="absolute"
+          left={left}
+          top={top}
+          width={roundCell(roundCell(cx + dx) - left)}
+          height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+          backgroundColor={backgroundColor}
+        />
+      )
+    })
+
+  return [...disc(0.75, 15, '#222830'), ...disc(0.55, 11, '#f4f5f6'), ...disc(0.35, 7, colour)]
+}
+
 
 // step: the value snaps to whole steps from low while it is dragged. fill,
-// rest, knob: the colours of the bar up to the knob, past it, and the knob.
+// rest: the colours of the bar before and after the thumb.
 export type SliderProps = {
   value: number
   low: number
@@ -13,7 +42,6 @@ export type SliderProps = {
   step: number
   fill: string
   rest: string
-  knob: string
 }
 // value: where the slider was dragged to; from: the props' value then, so a
 // change from elsewhere (a button, a template) wins over it
@@ -25,28 +53,24 @@ const SETTLE_MS = 1500
 
 // columns kept at the right for the number
 const LABEL = 5
-// the bar's thickness and the knob's size, in rows of the region's two
-// how far the knob glyph is raised, in rows: a "●" sits below the middle of its line
-const KNOB_LIFT = 0.14
 const BAR = 0.3
 
 // Whether a slider is held, kept here and not only in the instance's state: a
 // move can arrive before the state set on `down` is, and without its button.
 let pressed = false
-let sent = -1
+let sent: number | undefined
 
 const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
   const { Box, Text } = surface.elements
   const span = props.high - props.low
-  const columns = surface.columns > 0 ? surface.columns : 26
+  const columns = surface.columns > 0 ? surface.columns : 23
   const rows = surface.rows > 0 ? surface.rows : 2
-  // the bar runs from half a column in, so the knob never hangs off an end
-  const width = Math.max(columns - LABEL - 1, 6)
+  const width = Math.max(1, columns - LABEL - 2 * TRACK_INSET)
 
   surface.onPointer(event => {
     if (event.type === 'down') {
       pressed = true
-      sent = -1
+      sent = undefined
     }
     // a held pointer never crosses in, so an `enter` means a lost `up`
     if (event.type === 'enter') {
@@ -57,7 +81,7 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
     if (!pressed || (event.type !== 'down' && event.type !== 'move' && !isUp)) {
       return
     }
-    const x = (event.fine?.x ?? event.x + 0.5) - 0.5
+    const x = (event.fine?.x ?? event.x + 0.5) - TRACK_INSET
     const share = Math.min(1, Math.max(0, x / width))
     const steps = Math.round((share * span) / props.step)
     const value = Math.round((props.low + steps * props.step) * 100) / 100
@@ -79,18 +103,14 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
   const fresh = dragged !== undefined && (dragged.upAt === 0 || Date.now() - dragged.upAt < SETTLE_MS)
   const shown = fresh && dragged.from === props.value ? dragged.value : props.value
   const share = span > 0 ? Math.min(1, Math.max(0, (shown - props.low) / span)) : 0
-  const at = 0.5 + share * width
+  const at = TRACK_INSET + share * width
   const mid = rows / 2
 
   return (
     <Box position="relative" width={columns} height={rows}>
-      <Box position="absolute" left={0.5} top={mid - BAR / 2} width={width} height={BAR} backgroundColor={props.rest} />
-      <Box position="absolute" left={0.5} top={mid - BAR / 2} width={at - 0.5} height={BAR} backgroundColor={props.fill} />
-      <Box position="absolute" left={at - 1} top={mid - 0.8 - KNOB_LIFT} width={2} height={1.6} justifyContent="center" alignItems="center">
-        <Text color={props.knob} size="title">
-          ●
-        </Text>
-      </Box>
+      <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={width} height={BAR} backgroundColor={props.rest} />
+      <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={roundCell(at - TRACK_INSET)} height={BAR} backgroundColor={props.fill} />
+      {thumb(Box, at, mid, props.fill)}
       <Box position="absolute" left={columns - LABEL} top={mid - 0.5} width={LABEL} height={1} justifyContent="flex-end">
         <Text dimColor>{shown.toFixed(props.step >= 1 ? 0 : Math.abs(props.step * 10 - Math.round(props.step * 10)) < 1e-6 ? 1 : 2)}</Text>
       </Box>

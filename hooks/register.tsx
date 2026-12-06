@@ -160,19 +160,17 @@ const lookOf = (id: string): Look => LOOKS.find(look => look.id === id) ?? FIRST
 
 // ---- colours ----
 
-// unset: what the label says while the part keeps its template's colour, and
-// what its button says to go back to that
-type PartInfo = { key: Part; label: string; unset: string; reset: string }
+type PartInfo = { key: Part; label: string; source: string }
 const PARTS: PartInfo[] = [
-  { key: 'page', label: 'Фон', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'glyph', label: 'Символы', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'light', label: 'Свет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'shark', label: 'Цвет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'tail', label: 'Хвост', unset: 'как голова', reset: 'Без перехода' },
-  { key: 'shark2', label: 'Цвет', unset: 'как у первой', reset: 'Как у первой' },
-  { key: 'tail2', label: 'Хвост', unset: 'как у первой', reset: 'Как у первой' },
-  { key: 'drops', label: 'Капли', unset: 'как свет', reset: 'Как свет' },
-  { key: 'rings', label: 'Кольца', unset: 'как капли', reset: 'Как капли' },
+  { key: 'page', label: 'Фон', source: 'Из темы' },
+  { key: 'glyph', label: 'Символы', source: 'Из темы' },
+  { key: 'light', label: 'Свет', source: 'Из темы' },
+  { key: 'shark', label: 'Голова', source: 'Из темы' },
+  { key: 'tail', label: 'Хвост', source: 'Как голова' },
+  { key: 'shark2', label: 'Голова', source: 'Как у первой' },
+  { key: 'tail2', label: 'Хвост', source: 'Как у первой' },
+  { key: 'drops', label: 'Капли', source: 'Как свет' },
+  { key: 'rings', label: 'Кольца', source: 'Как капли' },
 ]
 // the rain's colours, which, like the rain, stay as set when a template or a
 // ready-made preset is picked
@@ -510,22 +508,22 @@ const dial = (key: keyof Knobs, label: string, low: number, high: number, step: 
 })
 const SWIM = dial('swim', 'Скорость', 0, 2.5, 0.1)
 const GLOW = dial('glow', 'Яркость', 0.5, 1.5, 0.05)
-const RIM = dial('rim', 'Светлый край', 0, 2, 0.1)
+const RIM = dial('rim', 'Кромка', 0, 2, 0.1)
 const SHEEN = dial('sheen', 'Переливы', 0, 1, 0.1)
 const BRIGHT = dial('bright', 'Яркость', 0.5, 1.5, 0.05)
-const SHADE = dial('shade', 'Под текстом', 0, 1, 0.1)
+const SHADE = dial('shade', 'За текстом', 0, 1, 0.1)
 const OUTLINE = dial('outline', 'Контур', 0, 2, 0.1)
-const RIPPLE = dial('ripple', 'Рябь курсора', 0, 2, 0.1)
-const SPLASH = dial('splash', 'Всплеск клика', 0, 2, 0.1)
-const PACE = dial('pace', 'Смена символов', 0, 3, 0.25)
-const GLINT = dial('glint', 'Радужный блик', 0, 1, 0.05)
+const RIPPLE = dial('ripple', 'Рябь', 0, 2, 0.1)
+const SPLASH = dial('splash', 'Всплеск', 0, 2, 0.1)
+const PACE = dial('pace', 'Темп', 0, 3, 0.25)
+const GLINT = dial('glint', 'Блик', 0, 1, 0.05)
 const LIGHT = dial('light', 'Сила света', 0, 2, 0.1)
 const DENSITY = dial('rainDensity', 'Густота', 4, 60, 1)
 const LEAN = dial('rainLean', 'Наклон', -1, 1, 0.1)
-const LENGTH = dial('rainLength', 'Длина струй', 0, 6, 1)
-const RING_SIZE = dial('ringSize', 'Размер колец', 0, 120, 2)
-const RING_TIME = dial('ringTime', 'Жизнь колец', 0.15, 0.8, 0.05)
-const STIR = dial('rainStir', 'Волны от капель', 0, 1, 0.05)
+const LENGTH = dial('rainLength', 'Длина', 0, 6, 1)
+const RING_SIZE = dial('ringSize', 'Радиус', 0, 120, 2)
+const RING_TIME = dial('ringTime', 'Затухание', 0.15, 0.8, 0.05)
+const STIR = dial('rainStir', 'Волны', 0, 1, 0.05)
 const DIALS = [
   SWIM, GLOW, RIM, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT,
   DENSITY, LEAN, LENGTH, RING_SIZE, RING_TIME, STIR,
@@ -553,11 +551,10 @@ const TABS = [
   { id: 'glyphs', label: 'Символы' },
 ] as const
 
-// how wide the column of names beside the controls is
-const LABEL_COLUMNS = 13
-// how wide a slider is, in columns, and a colour picker
-const COLUMNS = 22
-const PICKER_COLUMNS = 28
+// A 38-column pane leaves 34 columns inside the frame and its padding.
+const FORM_COLUMNS = 34
+const LABEL_COLUMNS = 10
+const CONTROL_COLUMNS = FORM_COLUMNS - LABEL_COLUMNS - 1
 
 // The knobs as drift.ts's `values` takes them: a shader takes 8 numbers, so
 // most hold two (see drift.ts). The colours and the sharks' newer knobs go in
@@ -1144,17 +1141,14 @@ export const register: Register = on => {
     const open = (naming: DriftSettings['naming']) => apply(old => ({ ...old, naming }))
 
     // the sliders in the look's own colours: its accent up to the knob
-    const sliderColours =
-      look.mode === 'dark'
-        ? { fill: look.accent, rest: '#34343e', knob: '#f2f2f5' }
-        : { fill: look.accent, rest: '#c9ccd4', knob: '#1d2230' }
+    const sliderColours = { fill: look.accent, rest: look.mode === 'dark' ? '#34343e' : '#c9ccd4' }
 
     const field = (key: string, label: string, control: RenderChildren) => (
       <Box key={`field-${key}`} flexDirection="row" alignItems="center" gap={1}>
         <Box width={LABEL_COLUMNS} flexShrink={0}>
           <Text dimColor>{label}</Text>
         </Box>
-        {control}
+        <Box width={CONTROL_COLUMNS} flexShrink={1} flexDirection="column">{control}</Box>
       </Box>
     )
     // a slider beside its name; where the surface draws none, − and + about
@@ -1168,7 +1162,7 @@ export const register: Register = on => {
             key={`slider-${d.key}`}
             module="./slider.tsx"
             props={{ value: now.knobs[d.key], low: d.low, high: d.high, step: d.step, ...sliderColours }}
-            width={COLUMNS}
+            width="100%"
             height={2}
           />
         ) : (
@@ -1189,7 +1183,7 @@ export const register: Register = on => {
       )
     // a fold of the rarer knobs, drawn quiet
     const more = (key: string, isOpen: boolean, onPress: () => void) => (
-      <Button key={key} plain dimColor label={isOpen ? 'Скрыть ▴' : 'Ещё настройки ▾'} onPress={onPress} />
+      <Button key={key} plain dimColor label={isOpen ? '▾ Ещё настройки' : '▸ Ещё настройки'} onPress={onPress} />
     )
 
     // back to the template's colour for one part
@@ -1221,12 +1215,13 @@ export const register: Register = on => {
       const hex = paint[part.key]
       const isSet = now.colors[part.key] !== undefined
       const isOpen = shownNow.open === part.key
+      const source = part.key === 'tail2' && now.colors.shark2 !== undefined ? 'Как голова' : part.source
       return (
         <Box key={`part-${part.key}`} flexDirection="column" gap={1}>
           {field(
             `colour-${part.key}`,
             part.label,
-            <Box key={`colour-row-${part.key}`} flexDirection="row" gap={1} alignItems="center">
+            <Box key={`colour-row-${part.key}`} flexDirection="row" justifyContent="space-between" alignItems="center">
               <Button
                 key={`open-${part.key}`}
                 plain
@@ -1239,21 +1234,22 @@ export const register: Register = on => {
                   void unfold({ open: isOpen ? '' : part.key })
                 }}
               >
-                <Text backgroundColor={hex}>{'    '}</Text> <Text>{hex}</Text>
-                {isSet ? '' : <Text dimColor>{` · ${part.unset}`}</Text>}
+                <Text backgroundColor={hex}>{'  '}</Text> <Text>{hex}</Text>
+                <Text dimColor>{isOpen ? ' ▾' : ' ▸'}</Text>
               </Button>
               {isSet && (
-                <Button key={`own-${part.key}`} plain dimColor label={`↺ ${part.reset.toLowerCase()}`} onPress={() => void ownColour(part.key)} />
+                <Button key={`own-${part.key}`} plain dimColor label="Сброс" onPress={() => void ownColour(part.key)} />
               )}
             </Box>,
           )}
+          {isOpen && !isSet && field(`source-${part.key}`, '', <Text dimColor size="footnote">{source}</Text>)}
           {isOpen && Client !== undefined && (
             <Client
               key={`picker-${part.key}`}
               module="./picker.tsx"
-              props={{ hex, ring: look.mode === 'dark' ? '#ffffff' : '#000000' }}
-              width={PICKER_COLUMNS}
-              height={7}
+              props={{ hex }}
+              width="100%"
+              height={6}
             />
           )}
           {isOpen &&
@@ -1264,7 +1260,7 @@ export const register: Register = on => {
                 key={`hex-${part.key}-${hex}`}
                 label=""
                 placeholder="#1a2b3c"
-                submitLabel="применить"
+                submitLabel="ОК"
                 value={hex}
                 onSubmit={text => void typeColour(part.key, text)}
               />,
@@ -1276,29 +1272,32 @@ export const register: Register = on => {
     // where the sharks shade from head to tail, drawn in their colours
     // the second shark coloured apart: two of them, and the switch on
     const paired = sharks === 2 && now.knobs.pair >= 0.5
+    const showSecondTail = paired && now.colors.tail2 !== undefined
     const tailRange =
-      now.colors.tail === undefined && !(paired && now.colors.tail2 !== undefined) ? undefined : (
-        field(
-          'tail-range',
-          'Переход',
-          Client !== undefined ? (
+      now.colors.tail === undefined && !showSecondTail ? undefined : (
+        <Box key="tail-range" flexDirection="column">
+          <Text dimColor>Переход</Text>
+          {Client !== undefined ? (
             <Client
               key="range-tail"
               module="./range.tsx"
               props={{
                 from: now.knobs.tailFrom,
                 to: now.knobs.tailTo,
-                head: paint.shark,
-                tail: paint.tail,
-                knob: sliderColours.knob,
+                head: showSecondTail ? paint.shark2 : paint.shark,
+                tail: showSecondTail ? paint.tail2 : paint.tail,
               }}
-              width={COLUMNS}
+              width="100%"
               height={2}
             />
           ) : (
             <Text dimColor>{`${now.knobs.tailFrom.toFixed(2)} – ${now.knobs.tailTo.toFixed(2)}`}</Text>
-          ),
-        )
+          )}
+          <Box flexDirection="row" justifyContent="space-between" paddingX={1}>
+            <Text dimColor size="footnote">Голова</Text>
+            <Text dimColor size="footnote">Хвост</Text>
+          </Box>
+        </Box>
       )
 
     // the rain's kind, from its lean and its streaks' length
@@ -1325,23 +1324,17 @@ export const register: Register = on => {
               : undefined
     }
 
-    const section = (title: string) => (
-      <Text key={`h-${title}`} bold>
-        {title}
-      </Text>
-    )
-    // A group of settings, as a settings app lists them: a quiet title above
-    // a rounded frame, and under it, as quiet, a line on what the group does.
+    // Cards own the space between rows and the inset from the frame.
     const group = (key: string, title: string | undefined, children: RenderChildren, hint?: string) => (
       <Box key={`group-${key}`} flexDirection="column" gap="xs">
         {title !== undefined && (
           <Box key={`group-title-${key}`} paddingX={1}>
             <Text dimColor size="footnote">
-              {title.toUpperCase()}
+              {title}
             </Text>
           </Box>
         )}
-        <Box key={`group-card-${key}`} flexDirection="column" gap="sm" borderStyle="round" borderDimColor paddingX="md" paddingY="sm">
+        <Box key={`group-card-${key}`} flexDirection="column" gap="sm" borderStyle="round" borderDimColor paddingX={1} paddingY={1}>
           {children}
         </Box>
         {hint !== undefined && (
@@ -1354,7 +1347,7 @@ export const register: Register = on => {
       </Box>
     )
     const groups = (...items: RenderChildren[]) => (
-      <Box key={`groups-${tab}`} flexDirection="column" gap={2}>
+      <Box key={`groups-${tab}`} flexDirection="column" gap={1}>
         {items}
       </Box>
     )
@@ -1375,25 +1368,19 @@ export const register: Register = on => {
 
     // what the look stands on, whether it has changed, and what can be done
     const ready = READY.find(p => p.name === now.ready)
-    const status =
-      preset !== undefined
-        ? `Пресет «${preset.name}»`
-        : ready !== undefined
-          ? `Готовый пресет «${ready.name}»`
-          : `Шаблон «${look.name}»`
     const naming =
       now.naming === 'new' || now.naming === 'rename' ? (
         <Box key="naming" flexDirection="column" gap={1}>
           <Input
             key="preset-name"
-            label={now.naming === 'rename' ? 'Новое название: ' : 'Название: '}
-            placeholder="и Enter"
-            submitLabel={now.naming === 'rename' ? 'переименовать' : 'сохранить'}
+            label="Название"
+            placeholder="Имя пресета"
+            submitLabel="ОК"
             value={now.naming === 'rename' ? now.preset : ''}
             autoFocus
             onSubmit={text => void name(text)}
           />
-          <Button key="naming-cancel" label="Отмена" onPress={() => void open('')} />
+          <Button key="naming-cancel" plain dimColor label="Отмена" onPress={() => void open('')} />
         </Box>
       ) : undefined
 
@@ -1401,7 +1388,7 @@ export const register: Register = on => {
       now.naming === 'delete' ? (
         <Box key="actions" flexDirection="row" flexWrap="wrap" gap={1}>
           <Button key="delete-yes" label={`Удалить «${now.preset}»`} onPress={() => void remove()} />
-          <Button key="delete-no" label="Не удалять" onPress={() => void open('')} />
+          <Button key="delete-no" plain dimColor label="Отмена" onPress={() => void open('')} />
         </Box>
       ) : (
         <Box key="actions" flexDirection="row" flexWrap="wrap" gap={1}>
@@ -1410,16 +1397,18 @@ export const register: Register = on => {
           )}
           <Button
             key="save-new"
+            plain={!changed || preset !== undefined ? true : undefined}
+            dimColor={!changed || preset !== undefined}
             variant={changed && preset === undefined ? 'primary' : undefined}
-            label={changed || preset === undefined ? 'Сохранить как новый' : 'Копия'}
+            label={preset === undefined ? 'Сохранить копию…' : 'Копия…'}
             onPress={() => void open('new')}
           />
-          {changed && <Button key="revert" label="Отменить изменения" onPress={() => void revert()} />}
+          {changed && <Button key="revert" plain dimColor label="Отменить" onPress={() => void revert()} />}
           {!changed && preset !== undefined && (
-            <Button key="rename" label="Переименовать" onPress={() => void open('rename')} />
+            <Button key="rename" plain dimColor label="Переименовать" onPress={() => void open('rename')} />
           )}
           {!changed && preset !== undefined && (
-            <Button key="delete" label="Удалить" onPress={() => void open('delete')} />
+            <Button key="delete" plain dimColor label="Удалить" onPress={() => void open('delete')} />
           )}
         </Box>
       )
@@ -1429,8 +1418,8 @@ export const register: Register = on => {
         {group(
           'look',
           undefined,
-          <Box key="look-box" flexDirection="column" gap={1}>
-            {field('look', 'Тема', <Select
+          [
+            field('look', 'Тема', <Select
               key="look"
               label=""
               value={preset !== undefined ? `p:${preset.name}` : ready !== undefined ? `r:${ready.name}` : `t:${look.id}`}
@@ -1440,35 +1429,38 @@ export const register: Register = on => {
                 ...now.presets.map(p => ({ value: `p:${p.name}`, label: `Мой: ${p.name}` })),
               ]}
               onSelect={value => void pick(value)}
-            />)}
-            <Text dimColor>{changed ? `${status}, изменена, не сохранено` : status}</Text>
-            {naming ?? actions}
-            <Text key="scope-now" dimColor>
-              {where === 'own' ? 'В этой сессии своя тема.' : 'Общая тема. Правки останутся только в этой сессии.'}
-              {others > 0 ? ` Своя ещё в ${others}.` : ''}
-            </Text>
-            <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
-              {(where === 'own' || others > 0) && (
-                <Button key="to-all" plain dimColor label="Во всех сессиях" onPress={() => void spread($, now, 'all')} />
-              )}
+            />),
+            changed && <Text dimColor size="footnote">Есть несохранённые изменения</Text>,
+            naming ?? actions,
+          ],
+        )}
+        <Box key="scope-footer" flexDirection="column" paddingX={1}>
+          <Text dimColor size="footnote">
+            {where === 'own' ? 'Своя тема в этой сессии' : 'Общая тема · правки останутся здесь'}
+            {others > 0 ? ` · других со своей темой: ${others}` : ''}
+          </Text>
+          {(where === 'own' || others > 0) && (
+            <Box key="scope" flexDirection="row" gap={1}>
+              <Button key="to-all" plain dimColor label="Во всех" onPress={() => void spread($, now, 'all')} />
               {where === 'own' && (
                 <Button key="to-free" plain dimColor label="Где нет своей" onPress={() => void spread($, now, 'free')} />
               )}
-              {where === 'own' && <Button key="rejoin" plain dimColor label="Вернуть общую" onPress={() => void rejoin($)} />}
+              {where === 'own' && <Button key="rejoin" plain dimColor label="К общей" onPress={() => void rejoin($)} />}
             </Box>
+          )}
+        </Box>
 
-          </Box>,
-        )}
-
-        <Box key="tabs" flexDirection="row" flexWrap="wrap" gap="xs">
+        <Box key="tabs" flexDirection="row" justifyContent="space-between" gap={0} paddingX={1} borderStyle="round" borderDimColor>
           {TABS.map(t => (
             <Button
               key={`tab-${t.id}`}
               label={t.label}
-              variant={t.id === tab ? 'primary' : undefined}
+              plain
               dimColor={t.id !== tab}
               onPress={() => void unfold({ tab: t.id })}
-            />
+            >
+              <Text bold={t.id === tab} dimColor={t.id !== tab}>{t.label}</Text>
+            </Button>
           ))}
         </Box>
 
@@ -1477,20 +1469,19 @@ export const register: Register = on => {
             group(
               'colours',
               undefined,
-              <Box key="colours-box" flexDirection="column" gap={1}>
-                {colorRow(partOf('page'))}
-                {colorRow(partOf('glyph'))}
-                {colorRow(partOf('light'))}
-              </Box>,
-              'Нажми на цвет, чтобы открыть палитру.',
+              [
+                colorRow(partOf('page')),
+                colorRow(partOf('glyph')),
+                colorRow(partOf('light')),
+              ],
             ),
             group(
               'light',
               'Свет',
-              <Box key="light-box" flexDirection="column" gap={1}>
-                {slider(LIGHT)}
-                {slider(GLINT)}
-              </Box>,
+              [
+                slider(LIGHT),
+                slider(GLINT),
+              ],
             ),
           )}
 
@@ -1499,48 +1490,48 @@ export const register: Register = on => {
             group(
               'sharks',
               undefined,
-              <Box key="sharks-box" flexDirection="column" gap={1}>
-                {choice('sharks', 'Сколько', String(sharks), [['0', 'нет'], ['1', 'одна'], ['2', 'две']], v =>
+              [
+                choice('sharks', 'Сколько', String(sharks), [['0', 'нет'], ['1', 'одна'], ['2', 'две']], v =>
                   change({ mode: Number(v) + 3 * glass }),
-                )}
-                {slider(SWIM)}
-                {sharks === 2 &&
+                ),
+                slider(SWIM),
+                sharks === 2 &&
                   choice('pair', 'Цвета', String(now.knobs.pair >= 0.5 ? 1 : 0), [['0', 'одни на двоих'], ['1', 'у каждой свои']], v =>
                     change({ pair: Number(v) }),
-                  )}
-              </Box>,
+                  ),
+              ],
             ),
             group(
               'paint',
               paired ? 'Первая акула' : 'Окраска',
-              <Box key="paint-box" flexDirection="column" gap={1}>
-                {colorRow(partOf('shark'))}
-                {colorRow(partOf('tail'))}
-                {!paired && tailRange}
-              </Box>,
-              now.colors.tail === undefined ? 'Задай хвосту свой цвет, и акула плавно перейдёт в него от головы.' : undefined,
+              [
+                colorRow(partOf('shark')),
+                colorRow(partOf('tail')),
+                !paired && tailRange,
+              ],
+              now.colors.tail === undefined ? 'Выбери цвет хвоста для плавного перехода от головы.' : undefined,
             ),
             paired &&
               group(
                 'paint2',
                 'Вторая акула',
-                <Box key="paint2-box" flexDirection="column" gap={1}>
-                  {colorRow(partOf('shark2'))}
-                  {colorRow(partOf('tail2'))}
-                  {tailRange}
-                </Box>,
+                [
+                  colorRow(partOf('shark2')),
+                  colorRow(partOf('tail2')),
+                  tailRange,
+                ],
                 tailRange !== undefined ? 'Переход от головы к хвосту общий для обеих.' : undefined,
               ),
             group(
               'shark-more',
               undefined,
-              <Box key="shark-more-box" flexDirection="column" gap={1}>
-                {more('shark-more', shownNow.sharkMore, () => void unfold({ sharkMore: !shownNow.sharkMore }))}
-                {shownNow.sharkMore && slider(GLOW)}
-                {shownNow.sharkMore && slider(RIM)}
-                {shownNow.sharkMore && slider(SHEEN)}
-                {shownNow.sharkMore && slider(OUTLINE)}
-              </Box>,
+              [
+                more('shark-more', shownNow.sharkMore, () => void unfold({ sharkMore: !shownNow.sharkMore })),
+                shownNow.sharkMore && slider(GLOW),
+                shownNow.sharkMore && slider(RIM),
+                shownNow.sharkMore && slider(SHEEN),
+                shownNow.sharkMore && slider(OUTLINE),
+              ],
             ),
           )}
 
@@ -1549,25 +1540,25 @@ export const register: Register = on => {
             group(
               'water',
               undefined,
-              <Box key="water-box" flexDirection="column" gap={1}>
-                {choice('glass', 'Вид', String(glass), [['0', 'символами'], ['1', 'как стекло']], v =>
+              [
+                choice('glass', 'Вид', String(glass), [['0', 'символами'], ['1', 'как стекло']], v =>
                   change({ mode: sharks + 3 * Number(v) }),
-                )}
-                {slider(RIPPLE)}
-                {slider(SPLASH)}
-              </Box>,
+                ),
+                slider(RIPPLE),
+                slider(SPLASH),
+              ],
             ),
             group(
               'life',
               'Жизнь в воде · бета',
-              <Box key="life-box" flexDirection="column" gap={1}>
-                {choice('bubbles', 'Пузырьки', String(now.knobs.bubbles >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'поднимаются']], v =>
+              [
+                choice('bubbles', 'Пузырьки', String(now.knobs.bubbles >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'поднимаются']], v =>
                   change({ bubbles: Number(v) }),
-                )}
-                {choice('kelp', 'Водоросли', String(now.knobs.kelp >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'качаются на дне']], v =>
+                ),
+                choice('kelp', 'Водоросли', String(now.knobs.kelp >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'качаются на дне']], v =>
                   change({ kelp: Number(v) }),
-                )}
-              </Box>,
+                ),
+              ],
               'Пузырьки и водоросли обходят акул стороной.',
             ),
           )}
@@ -1577,11 +1568,11 @@ export const register: Register = on => {
             group(
               'rain',
               undefined,
-              <Box key="rain-box" flexDirection="column" gap={1}>
-                {choice('rain', 'Дождь', String(now.knobs.rain >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'идёт']], v =>
+              [
+                choice('rain', 'Дождь', String(now.knobs.rain >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'идёт']], v =>
                   change({ rain: Number(v) }),
-                )}
-                {now.knobs.rain >= 0.5 &&
+                ),
+                now.knobs.rain >= 0.5 &&
                   choice(
                     'rain-kind',
                     'Вид',
@@ -1594,36 +1585,36 @@ export const register: Register = on => {
                       ...(rainKind === 'own' ? [['own', 'свой наклон'] as [string, string]] : []),
                     ],
                     v => pickRainKind(v),
-                  )}
-                {now.knobs.rain >= 0.5 && slider(DENSITY)}
-                {now.knobs.rain >= 0.5 && colorRow(partOf('drops'))}
-              </Box>,
+                  ),
+                now.knobs.rain >= 0.5 && slider(DENSITY),
+                now.knobs.rain >= 0.5 && colorRow(partOf('drops')),
+              ],
               'Бета. Идёт слева и справа от текста, не попадая ни на текст, ни на акул.',
             ),
             now.knobs.rain >= 0.5 &&
               group(
                 'rain-hits',
-                'Когда капля падает',
-                <Box key="rain-hits-box" flexDirection="column" gap={1}>
-                  {choice('rain-splash', 'Брызги', String(now.knobs.rainSplash >= 0.5 ? 1 : 0), [['1', 'есть'], ['0', 'нет']], v =>
+                'При падении',
+                [
+                  choice('rain-splash', 'Брызги', String(now.knobs.rainSplash >= 0.5 ? 1 : 0), [['1', 'есть'], ['0', 'нет']], v =>
                     change({ rainSplash: Number(v) }),
-                  )}
-                  {slider(RING_SIZE)}
-                  {slider(RING_TIME)}
-                  {colorRow(partOf('rings'))}
-                </Box>,
-                'Размер колец 0 — без колец.',
+                  ),
+                  slider(RING_SIZE),
+                  slider(RING_TIME),
+                  colorRow(partOf('rings')),
+                ],
+                'При нулевом радиусе кольца исчезают.',
               ),
             now.knobs.rain >= 0.5 &&
               group(
                 'rain-more',
                 undefined,
-                <Box key="rain-more-box" flexDirection="column" gap={1}>
-                  {more('rain-more', shownNow.rainMore === true, () => void unfold({ rainMore: shownNow.rainMore !== true }))}
-                  {shownNow.rainMore === true && slider(LEAN)}
-                  {shownNow.rainMore === true && slider(LENGTH)}
-                  {shownNow.rainMore === true && slider(STIR)}
-                </Box>,
+                [
+                  more('rain-more', shownNow.rainMore === true, () => void unfold({ rainMore: shownNow.rainMore !== true })),
+                  shownNow.rainMore === true && slider(LEAN),
+                  shownNow.rainMore === true && slider(LENGTH),
+                  shownNow.rainMore === true && slider(STIR),
+                ],
                 shownNow.rainMore === true ? 'Длина струй 0 — только капли. Волны от капель расходятся по всей воде, как от клика.' : undefined,
               ),
           )}
@@ -1633,15 +1624,15 @@ export const register: Register = on => {
             group(
               'glyphs',
               undefined,
-              <Box key="glyphs-box" flexDirection="column" gap={1}>
-                {choice('style', 'Вид', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'символы'], ['1', 'блоки']], v =>
+              [
+                choice('style', 'Вид', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'символы'], ['1', 'блоки']], v =>
                   change({ style: Number(v) }),
-                )}
-                {slider(BRIGHT)}
-                {slider(SHADE)}
-                {slider(PACE)}
-              </Box>,
-              'Под текстом — насколько поле притихает под колонкой чата.',
+                ),
+                slider(BRIGHT),
+                slider(SHADE),
+                slider(PACE),
+              ],
+              'За текстом можно приглушить символы.',
             ),
           )}
       </Box>
