@@ -59,11 +59,38 @@ const VH = 2700
 const FG_LUM = 0.44
 // The shark's scale: 1 is about 640 page units nose to tail.
 const S = 2.175
-// The atlas rows that hold dense glyphs only (gen_atlas.py), for the shark.
-const DENSE_ROW = 25
-const DENSE_ROWS = 10
-// The atlas rows of water glyphs, one glyph each: ~ = - . (gen_atlas.py).
-const WATER_ROW = 21
+// Atlas cells that hold one known glyph: WATER_EACH for each of the water's
+// ~ = - . in turn, then DENSE_CELLS dense glyphs for the sharks. They are single
+// cells of the even field, so the atlas shows no band when it is drawn alone.
+// CELLS (tools/gen_atlas.py writes these rows)
+const CELLS = table([
+  [88, 29], [119, 26], [122, 24], [89, 23], [112, 23], [91, 29], [121, 25], [70, 25],
+  [83, 28], [97, 27], [125, 25], [97, 29], [74, 24], [101, 23], [83, 22], [82, 24],
+  [104, 24], [107, 26], [65, 28], [73, 24], [69, 23], [85, 26], [82, 27], [129, 29],
+  [125, 22], [123, 26], [95, 27], [68, 28], [73, 22], [100, 24], [92, 23], [125, 28],
+  [114, 29], [98, 22], [78, 28], [118, 29], [95, 24], [103, 28], [126, 22], [99, 29],
+  [78, 23], [130, 26], [94, 25], [83, 24], [91, 28], [104, 22], [100, 22], [121, 23],
+  [92, 22], [103, 24], [97, 24], [111, 28], [114, 28], [130, 29], [110, 24], [89, 29],
+  [74, 28], [116, 22], [69, 27], [126, 29], [69, 29], [100, 27], [86, 23], [130, 24],
+  [87, 24], [87, 25], [70, 28], [87, 29], [104, 26], [95, 28], [107, 22], [111, 22],
+  [106, 26], [110, 28], [69, 26], [104, 29], [83, 26], [77, 25], [121, 22], [96, 25],
+  [76, 25], [120, 29], [93, 22], [122, 28], [71, 28], [80, 24], [96, 29], [112, 25],
+  [103, 22], [100, 26], [124, 24], [83, 23], [97, 23], [114, 22], [95, 26], [107, 29],
+  [73, 26], [109, 25], [98, 23], [78, 29], [119, 25], [111, 25], [66, 23], [78, 25],
+  [123, 27], [105, 23], [66, 27], [95, 25], [80, 26], [118, 24], [126, 25], [120, 26],
+  [75, 22], [81, 27], [119, 23], [106, 23], [111, 29], [129, 23], [117, 24], [93, 23],
+  [112, 22], [122, 29], [101, 25], [108, 22], [77, 26], [104, 25], [77, 22], [70, 27],
+  [104, 28], [79, 22], [97, 26], [65, 22], [125, 26], [84, 29], [84, 28], [87, 23],
+  [127, 25], [113, 24], [84, 23], [93, 26], [105, 27], [110, 26], [78, 22], [130, 25],
+  [68, 29], [120, 23], [102, 24], [88, 22], [101, 26], [91, 24], [68, 24], [117, 26],
+  [125, 27], [129, 24], [113, 23], [97, 22], [130, 23], [71, 24], [74, 26], [74, 29],
+  [113, 29], [105, 28], [73, 23], [83, 25], [127, 24], [90, 22], [76, 23], [123, 23],
+  [92, 28], [93, 27], [74, 27], [129, 22], [124, 25], [94, 28], [85, 29], [123, 28],
+])
+const WATER_EACH = 16
+const DENSE_FROM = 64
+const DENSE_CELLS = 112
+// CELLS end
 // The settings pane's knobs (register.tsx sends them). A shader takes 8
 // numbers, so most hold two: a high part that changes now and then and a low
 // part, value = high * K + low. A change of the low part alone eases within
@@ -511,7 +538,14 @@ function fins(centre: vec2, sk: number, f: vec4, sc: number, root: number, a: ve
   const at = trailAt(sk, s, f)
   const fore = trailAt(sk, max(s - 30 * sc, 0), f)
   const aft = trailAt(sk, s + 30 * sc, f)
-  const run = vec2(fore - aft)
+  // a little give: the pair turns partway with the body behind it, as far
+  // back as the fins reach, so a bend carries them along a little
+  const back = trailAt(sk, s + 110 * sc, f)
+  const run0 = vec2(fore - aft)
+  const run1 = vec2(at - back)
+  const run = vec2(
+    mix(run0 / max(length(run0), 0.001), run1 / max(length(run1), 0.001), 0.45),
+  )
   const tan = vec2(run / max(length(run), 0.001))
   const w = vec2(centre - at)
   const u = root + dot(w, tan) / sc
@@ -563,14 +597,20 @@ function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: numbe
   // pectoral fins, long and swept back, then the pelvic fins
   const pect = fins(centre, sk, f, sc, 75, vec2(75, 26), vec2(-40, 140), 17, 6, t, beat, phase)
   const pelv = fins(centre, sk, f, sc, -125, vec2(-125, 14), vec2(-160, 46), 9, 4, t, beat, phase)
-  const usePect = step(pect.z, dTrunk)
+  // a thin gap keeps each fin apart from the body along its length, so a
+  // bend that brings the body up against it never melts the two together;
+  // at the root, where the fin grows, there is none
+  const gap = 12 * sc
+  const pectZ = max(pect.z, (gap - dTrunk) * smoothstep(20, 50, 75 - pect.x / sc))
+  const pelvZ = max(pelv.z, (gap - dTrunk) * smoothstep(8, 22, -125 - pelv.x / sc))
+  const usePect = step(pectZ, dTrunk)
   const u1 = mix(bodyU, pect.x, usePect)
   const v1 = mix(bestV, pect.y, usePect)
-  const d1 = min(dTrunk, pect.z)
-  const usePelv = step(pelv.z, d1)
+  const d1 = min(dTrunk, pectZ)
+  const usePelv = step(pelvZ, d1)
   const u2 = mix(u1, pelv.x, usePelv)
   const v2 = mix(v1, pelv.y, usePelv)
-  const dBody = min(d1, pelv.z)
+  const dBody = min(d1, pelvZ)
   const useHead = step(dHead, dBody)
   return vec3(mix(u2, headU, useHead), mix(v2, vh, useHead), min(dHead, dBody))
 }
@@ -680,11 +720,10 @@ export default shader({
       const hi = toAtlas(size)
       const c0 = vec2(floor(max(lo.x, 0) / ACW) + 1, floor(max(min(lo.y, hi.y), 0) / ACH) + 1)
       const c1 = vec2(floor(min(hi.x, AW) / ACW) - 1, floor(min(max(lo.y, hi.y), AH) / ACH) - 1)
-      // the shark's cells read from the dense band, so it has no gaps
-      // the field skips the water rows, which hold one glyph each
-      const anyRow = floor(c0.y + pick.y * (c1.y - c0.y))
-      const fieldRow = anyRow + 14 * step(WATER_ROW, anyRow) * step(anyRow, WATER_ROW + 3)
-      const denseRow = DENSE_ROW + floor(pick.y * DENSE_ROWS)
+      // the field reads any cell the window shows; the shark's cells read
+      // dense glyphs only, so it has no gaps
+      const fieldCell = vec2(floor(c0.x + pick.x * (c1.x - c0.x)), floor(c0.y + pick.y * (c1.y - c0.y)))
+      const denseCell = vec2(CELLS.at(DENSE_FROM + floor(fract(pick.x * 7.31 + pick.y) * DENSE_CELLS)))
 
       // the water, one height for the whole cell: high crests draw ~, the
       // swell -, the troughs . ; a faint stir only tints the glyph already there
@@ -692,8 +731,8 @@ export default shader({
       const wet = smoothstep(0.012, 0.07, abs(level)) * (1 - body)
       const shape = mix(mix(2, 0, step(0.11, level)), 3, step(level, -0.09))
       const shaped = step(0.5, wet) * step(0.045, abs(level))
-      const row = mix(mix(fieldRow, WATER_ROW + shape, shaped), denseRow, step(0.5, body))
-      const src = vec2(floor(c0.x + pick.x * (c1.x - c0.x)), row)
+      const waterCell = vec2(CELLS.at(shape * WATER_EACH + floor(pick.x * WATER_EACH)))
+      const src = vec2(mix(mix(fieldCell, waterCell, shaped), denseCell, step(0.5, body)))
       const g = ink(vec2(src.x * ACW + local.x, src.y * ACH + local.y), local)
 
       // the chat column, from the prompt box's edges, kept darker
