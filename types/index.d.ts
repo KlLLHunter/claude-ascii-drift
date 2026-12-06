@@ -29,7 +29,7 @@ export type Knobs = {
   // rain either side of the chat: 0 none, 1 rain (versions 0.9.0 and 0.9.1
   // kept 1 to 3, how thick it was)
   rain: number
-  // drops a second (4 to 30); columns the streaks lean a row up (-1 to 1);
+  // drops a second (4 to 60); columns the streaks lean a row up (-1 to 1);
   // their length in rows (0 to 6, 0 for no streaks); 1 when a drop splashes
   rainDensity: number
   rainLean: number

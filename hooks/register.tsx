@@ -367,7 +367,7 @@ const liveOf = (s: DriftSettings, slot: number): number[] => {
     return rgbOf(paintOf(s)[part.key])
   }
   if (slot === SLOT_RAIN) {
-    return [(k.rainDensity - 4) / 26, (k.rainLean + 1) / 2, k.rainLength / 6]
+    return [(k.rainDensity - 4) / 56, (k.rainLean + 1) / 2, k.rainLength / 6]
   }
   if (slot === SLOT_RING) {
     return [k.ringSize / 120, (k.ringTime - 0.15) / 0.65, k.rainStir]
@@ -520,7 +520,7 @@ const SPLASH = dial('splash', 'Всплеск от клика', 0, 2, 0.1)
 const PACE = dial('pace', 'Скорость смены символов', 0, 3, 0.25)
 const GLINT = dial('glint', 'Радужный блик', 0, 1, 0.05)
 const LIGHT = dial('light', 'Сила света', 0, 2, 0.1)
-const DENSITY = dial('rainDensity', 'Густота, капель в секунду', 4, 30, 1)
+const DENSITY = dial('rainDensity', 'Густота, капель в секунду', 4, 60, 1)
 const LEAN = dial('rainLean', 'Наклон', -1, 1, 0.1)
 const LENGTH = dial('rainLength', 'Длина струй, 0 — только капли', 0, 6, 1)
 const RING_SIZE = dial('ringSize', 'Размер колец, 0 — без колец', 0, 120, 2)

@@ -742,11 +742,11 @@ const RAIN_RING = 12
 // How fast a streak falls, in points a second, and the most seconds it shows;
 // how long a splash lasts, in seconds.
 const RAIN_FALL = 1000
-const RAIN_SHOWN = 0.24
+const RAIN_SHOWN = 0.2
 const SPLASH_FOR = 0.1
 // drops looked at a cell: those landed lately, then those falling
-const RAIN_PAST = 20
-const RAIN_AHEAD = 8
+const RAIN_PAST = 32
+const RAIN_AHEAD = 12
 // tone's rain: 0 none, 1 rain, 2 rain that splashes
 function rainOn(): number {
   return step(0.5, knobRain())
@@ -754,9 +754,9 @@ function rainOn(): number {
 function rainSplashes(): number {
   return step(1.5, knobRain())
 }
-// drops a second, 4 to 30
+// drops a second, 4 to 60
 function rainRate(): number {
-  return 4 + 26 * painted(RAIN_SHAPE).x
+  return 4 + 56 * painted(RAIN_SHAPE).x
 }
 // columns the streak leans a row up, -1 to 1
 function rainLean(): number {
