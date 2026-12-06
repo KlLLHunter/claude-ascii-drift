@@ -1,8 +1,9 @@
 // The ascii-drift backdrop on the GPU. The Svg under it is a still field of
 // glyphs; this reads it as a texture, gives every cell a glyph borrowed from a
 // random other cell that changes now and then, lays a slow prism glint over the
-// field, and swims a hammerhead shark made of the same cells through it. The
-// chat column is kept darker so its words stay clear.
+// field, and swims a hammerhead shark made of the same cells through it, with
+// small fish, rising bubbles and swaying kelp, each of which can be switched
+// off. The chat column is kept darker so its words stay clear.
 import {
   abs,
   atan,
@@ -19,6 +20,7 @@ import {
   length,
   max,
   min,
+  mod,
   mix,
   picture,
   pointers,
@@ -86,13 +88,19 @@ const CELLS = table([
   [125, 27], [129, 24], [113, 23], [97, 22], [130, 23], [71, 24], [74, 26], [74, 29],
   [113, 29], [105, 28], [73, 23], [83, 25], [127, 24], [90, 22], [76, 23], [123, 23],
   [92, 28], [93, 27], [74, 27], [129, 22], [124, 25], [94, 28], [85, 29], [123, 28],
-  [110, 27], [118, 22],
+  [110, 27], [118, 22], [117, 25], [105, 25], [98, 26], [128, 25], [125, 29], [116, 29],
+  [108, 24], [98, 29], [80, 28], [69, 25], [101, 28], [98, 24], [108, 29], [76, 27],
+  [120, 28], [106, 28], [100, 28], [76, 28], [121, 28], [108, 26], [72, 29], [110, 25],
+  [102, 26], [91, 22], [130, 27], [116, 24], [75, 26], [130, 22], [72, 23], [120, 22],
+  [124, 29], [82, 25], [81, 23], [68, 23], [128, 26], [68, 22],
 ])
 const WATER_EACH = 16
 const DENSE_FROM = 64
 const DENSE_CELLS = 112
-const REF_BLANK = 176
-const REF_FULL = 177
+const EXTRA_FROM = 176
+const EXTRA_EACH = 4
+const REF_BLANK = 212
+const REF_FULL = 213
 // CELLS end
 // The settings pane's knobs (register.tsx sends them). A shader takes 8
 // numbers, so most hold two: a high part that changes now and then and a low
@@ -107,14 +115,24 @@ const REF_FULL = 177
 // tone: (palette * 11 + shade tenths) * 11 + sheen tenths. palette: which set
 // of PALETTES rows; shade (0 to 1): how calm the page is kept under the text;
 // sheen (0 to 1): how much of the prism's colours ripple over the sharks.
-// waves: ripple tenths * 21 + splash tenths. ripple: how much a moving cursor
-// stirs the water; splash: how big a press is. Each 0 to 2.
-// lamp: light tenths * 21 + glint twentieths. light (0 to 2): how strong the
-// light is, the pool on the page, the glow and the flash of a press; glint
-// (0 to 1): the prism glint.
-// shape: bright twentieths * 21 + outline tenths. bright (0.5 to 1.5, as
-// 0.5 + twentieths): the field's glyphs; outline (0 to 2): how wide the dark
-// border round each shark is, 1 as first drawn.
+// waves: fish * 441 + ripple tenths * 21 + splash tenths. ripple: how much a
+// moving cursor stirs the water; splash: how big a press is. Each 0 to 2. fish
+// (0 or 1): the small fish.
+// lamp: bubbles * 441 + light tenths * 21 + glint twentieths. light (0 to 2):
+// how strong the light is, the pool on the page, the glow and the flash of a
+// press; glint (0 to 1): the prism glint. bubbles (0 or 1): rising bubbles.
+// shape: kelp * 441 + bright twentieths * 21 + outline tenths. bright (0.5 to
+// 1.5, as 0.5 + twentieths): the field's glyphs; outline (0 to 2): how wide
+// the dark border round each shark is, 1 as first drawn. kelp (0 or 1): the
+// weed on the sea floor.
+// A switch rides on the top of each of these three values, one to a value. At
+// the bottom it would blink while a slider moved the part above it, since
+// the app eases a value through everything between; on top, a slider only
+// moves its parts inside the 441 steps below it. A switch's own change does
+// sweep its value's parts for a moment, which no one sees in waves (a ripple
+// and a splash only show with a cursor) but shows as a pulse of light or
+// brightness in lamp and shape. Each is rounded to a whole step before it is
+// split, as 881 steps over 1024 land between whole numbers.
 // body: style * 286 + shark lightness tenths * 26 + swim tenths. style: 0
 // glyphs, 1 solid blocks. The lightness (1 to 10, 0
 // for the part's own) of a picked shark colour, 10 white for grey; swim (0 to
@@ -125,9 +143,9 @@ const REF_FULL = 177
 const knob = values({
   form: [0, 779],
   tone: [0, 604],
-  waves: [0, 440],
-  lamp: [0, 440],
-  shape: [0, 440],
+  waves: [0, 881],
+  lamp: [0, 881],
+  shape: [0, 881],
   body: [0, 571],
   tintA: [0, 1023],
   tintB: [0, 1023],
@@ -170,23 +188,52 @@ function knobSwim(): number {
 function knobSharkLight(): number {
   return high(bodyRest(), 26) / 10
 }
+// waves, lamp and shape: a switch * 441 + the parts below; rounded to whole
+// steps first
+function wavesAll(): number {
+  return floor(knob.waves + 0.5)
+}
+function lampAll(): number {
+  return floor(knob.lamp + 0.5)
+}
+function shapeAll(): number {
+  return floor(knob.shape + 0.5)
+}
+function knobFish(): number {
+  return step(441, wavesAll())
+}
+function knobBubbles(): number {
+  return step(441, lampAll())
+}
+function knobKelp(): number {
+  return step(441, shapeAll())
+}
+function wavesRest(): number {
+  return wavesAll() - knobFish() * 441
+}
+function lampRest(): number {
+  return lampAll() - knobBubbles() * 441
+}
+function shapeRest(): number {
+  return shapeAll() - knobKelp() * 441
+}
 function knobRipple(): number {
-  return high(knob.waves, 21) / 10
+  return high(wavesRest(), 21) / 10
 }
 function knobSplash(): number {
-  return low(knob.waves, 21) / 10
+  return low(wavesRest(), 21) / 10
 }
 function knobLight(): number {
-  return high(knob.lamp, 21) / 10
+  return high(lampRest(), 21) / 10
 }
 function knobBright(): number {
-  return 0.5 + high(knob.shape, 21) / 20
+  return 0.5 + high(shapeRest(), 21) / 20
 }
 function knobOutline(): number {
-  return low(knob.shape, 21) / 10
+  return low(shapeRest(), 21) / 10
 }
 function knobGlint(): number {
-  return low(knob.lamp, 21) / 20
+  return low(lampRest(), 21) / 20
 }
 
 // One channel of a hue, 0 to 1 round the wheel.
@@ -261,8 +308,9 @@ function lumOf(c: vec4): number {
 }
 
 // How much glyph ink the atlas has at a point of it, 0 to 1. Only the middle
-// of a cell is read, so no neighbour's overhang comes along.
-function ink(q: vec2, local: vec2): number {
+// of a cell is read, so no neighbour's overhang comes along. `solid` is how
+// much the cell is drawn as a block instead of its glyph, 0 to 1.
+function ink(q: vec2, local: vec2, solid: number): number {
   // the atlas's page and glyph colours are a shade apart and change with the
   // theme, so both are measured from the reference cells
   const c = scene.sample(atlasUv(q))
@@ -277,8 +325,7 @@ function ink(q: vec2, local: vec2): number {
   const inside =
     smoothstep(0.6, 1.5, local.x) * (1 - smoothstep(ACW - 1.5, ACW - 0.6, local.x)) *
     smoothstep(0.75, 2.2, local.y) * (1 - smoothstep(ACH - 2.2, ACH - 0.75, local.y))
-  // as blocks, every cell is solid
-  return mix(glyph, 1, knobStyle()) * inside
+  return mix(glyph, 1, solid) * inside
 }
 
 // The distance from p to a tapered capsule from a (radius ra) to b (radius rb).
@@ -564,6 +611,20 @@ function trailAt(sk: number, s: number, sc: number): vec2 {
   return vec2(mix(vec2(a.x, a.y), vec2(b.x, b.y), idx - i0))
 }
 
+// How much of each small thing shows: x the fish, y the bubbles, z the kelp.
+// Each eases to its switch, so a switch fades them in and out, and a change
+// that clears the buffers brings them in gently. One texel.
+const life: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
+  const was = life.at(vec2(0, 0))
+  const k = 1 - exp(-min(dt, 0.1) * 2.5)
+  return vec4(
+    was.x + (knobFish() - was.x) * k,
+    was.y + (knobBubbles() - was.y) * k,
+    was.z + (knobKelp() - was.z) * k,
+    1,
+  )
+})
+
 // A shark seen from above, in its own frame: u runs tail (-) to head (+), v
 // across. sc is its size; beat is how fast it sweeps its tail, and phase
 // keeps two sharks from stroking in step. head is 1 to draw the hammer, 0 to
@@ -729,6 +790,7 @@ export default shader({
     wave,
     clock,
     settle,
+    life,
     seen,
     fish,
     wake,
@@ -806,7 +868,7 @@ export default shader({
       const shaped = step(0.5, wet) * step(0.045, abs(level))
       const waterCell = vec2(CELLS.at(shape * WATER_EACH + floor(pick.x * WATER_EACH)))
       const src = vec2(mix(mix(fieldCell, waterCell, shaped), denseCell, step(0.5, body)))
-      const g = ink(vec2(src.x * ACW + local.x, src.y * ACH + local.y), local)
+      const g = ink(vec2(src.x * ACW + local.x, src.y * ACH + local.y), local, knobStyle())
 
       // the chat column, from the prompt box's edges, kept darker
       const uv = vec2(p.uv)
@@ -894,7 +956,8 @@ export default shader({
         flash += knobSplash() * knobLight() * fade * (exp(-d / 120) * 0.35 + ring * 0.4) * exp(-d / 400)
       }
       const lift = 1 + shine * 1.6 * knobLight() + flash * 1.2
-      const lit3 = vec3(mix(ink3, foamCol, clamp(flash * 0.5, 0, 0.5) * (1 - body)))
+      const flashed = vec3(mix(ink3, foamCol, clamp(flash * 0.5, 0, 0.5) * (1 - body)))
+      const lit3 = flashed
       const water = vec3(foamCol * (shine * 0.035 + flash * 0.05) * glassy)
       // what the glyphs add, as light on a dark page
       const glow3 = vec3(water + (lit3 * g * lift + glow) * dim)
