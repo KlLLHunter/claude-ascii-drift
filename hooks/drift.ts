@@ -110,9 +110,9 @@ const REF_FULL = 177
 // form: (sharks * 13 + pace quarters) * 26 + swim tenths. sharks: how many
 // swim (0 to 2); pace (0 to 3): how fast the field's glyphs change; swim (0 to
 // 2.5): how fast the sharks swim, 1 as the routes were made.
-// tone: shade tenths * 16 + slot. shade (0 to 1): how calm the page is kept
-// under the text; slot: which entry of `paint` the live colour is for (see
-// paint).
+// tone: (rain * 11 + shade tenths) * 16 + slot. rain: 0 none, else which
+// kind (see RAIN); shade (0 to 1): how calm the page is kept under the text;
+// slot: which entry of `paint` the live colour is for (see paint).
 // waves: bubbles * 441 + ripple tenths * 21 + splash tenths. ripple: how
 // much a moving cursor stirs the water; splash: how big a press is. Each 0
 // to 2. bubbles (0 or 1): rising bubbles.
@@ -134,7 +134,7 @@ const REF_FULL = 177
 // (see swatch 7): a change there restarts the shader, which suits them.
 const knob = values({
   form: [0, 1013],
-  tone: [0, 175],
+  tone: [0, 703],
   waves: [0, 881],
   lamp: [0, 440],
   shape: [0, 881],
@@ -160,8 +160,14 @@ function knobPace(): number {
 function knobSwim(): number {
   return low(formAll(), 26) / 10
 }
+function toneHigh(): number {
+  return high(floor(knob.tone + 0.5), 16)
+}
 function knobShade(): number {
-  return high(floor(knob.tone + 0.5), 16) / 10
+  return low(toneHigh(), 11) / 10
+}
+function knobRain(): number {
+  return high(toneHigh(), 11)
 }
 function knobSlot(): number {
   return low(floor(knob.tone + 0.5), 16)
@@ -722,6 +728,40 @@ function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: numbe
   return vec3(mix(u2, headU, useHead), mix(v2, vh, useHead), min(dHead, dBody))
 }
 
+// RAIN on the water either side of the chat, seen from above like the rest:
+// drop n lands at second n / rate, at dropAt(n), and sends a small ring out
+// over the water (see wave). Each kind, two rows: drops a second, 1 to draw
+// it falling as a streak first, how far the streak leans (columns a row),
+// its length in rows; how hard and how wide it hits the water, 1 for a
+// splash glyph where it lands.
+const RAIN = table([
+  // drops: rings alone
+  [5, 0, 0, 0], [0.32, 5, 0, 0],
+  // rain: falling streaks, then rings
+  [9, 1, 0, 3], [0.26, 4, 0, 0],
+  // slanting downpour: more, leaning streaks, a splash where each lands
+  [16, 1, 1, 4], [0.2, 4, 1, 0],
+])
+// How fast a streak falls, in points a second, and the most seconds it shows.
+const RAIN_FALL = 900
+const RAIN_SHOWN = 0.4
+function rainOn(): number {
+  return step(0.5, knobRain())
+}
+function rainRow(i: number): vec4 {
+  return vec4(RAIN.at(max(knobRain() - 1, 0) * 2 + i))
+}
+// Where drop n lands, in uv: either side of the chat column, never in it.
+function dropAt(n: number): vec2 {
+  const known = step(0.05, composer.z - composer.x)
+  const left = mix(0.35, composer.x, known) - 0.04
+  const right = mix(0.65, composer.z, known) + 0.03
+  const wl = max(left, 0)
+  const wr = max(1 - right, 0)
+  const u = hash1(n * 1.371 + 0.17) * (wl + wr)
+  return vec2(mix(u, right + (u - wl), step(wl, u)), 0.04 + 0.92 * hash1(n * 7.913 + 3.1))
+}
+
 // Water: a wave field a quarter as sharp as the window, stepped twice a
 // frame. x is the surface now, y a step ago. A moving cursor stirs it
 // faintly; a press drops a stone that sends rings out.
@@ -743,6 +783,13 @@ const wave: Buffer = buffer({ scale: 0.25, float: 16, repeat: 2 }, p => {
     const moved = min(length(vec2(ptr.at - ptr.was)), 24)
     h += glide * moved * 0.002 * knobRipple() * exp(-(d * d) / (7 * 7))
   }
+  // a raindrop landing this frame
+  const rate = rainRow(0).x
+  const due = floor(time * rate)
+  const landed = step(0.5, due - floor(max(time - dt, 0) * rate)) * rainOn()
+  const dp = vec2(p.point - dropAt(due) * size)
+  const rr = rainRow(1).y
+  h += landed * rainRow(1).x * exp(-dot(dp, dp) / (rr * rr))
   return vec4(h, here.x, 0, 1)
 })
 
@@ -941,18 +988,52 @@ export default shader({
         kelpTip = mix(kelpTip, rowsUp / tall, kelpHere)
       }
 
-      // which of them this cell shows: a bubble over kelp, none
+      // rain: the streaks of the drops about to land, each falling to where
+      // it lands, and the splash of the one just landed where the kind has one
+      const rainRate = rainRow(0).x
+      const lean = rainRow(0).z
+      const streakRows = rainRow(0).w
+      const rainDue = floor(time * rainRate)
+      let rainHit = 0
+      let rainGroup = 0
+      let rainA = 0
+      for (const j of range(0, 9)) {
+        const drop = rainDue + j
+        const toGo = drop / rainRate - time
+        const since = time - drop / rainRate
+        const landAt = dropAt(drop)
+        const landCell = vec2(floor((landAt.x * size.x) / cellW), floor((landAt.y * size.y) / cellH))
+        // rows above where it lands: its head, then its tail above that
+        const above = cell.y - landCell.y - (toGo * RAIN_FALL) / cellH
+        const onLine = 1 - step(0.5, abs(cell.x - (landCell.x + floor(lean * (cell.y - landCell.y) + 0.5))))
+        const streak =
+          rainRow(0).y * step(0.0001, toGo) * (1 - step(RAIN_SHOWN, toGo)) * step(0, above) * (1 - step(streakRows, above)) * onLine
+        // o, then .
+        const splash =
+          rainRow(1).z * step(0, since) * (1 - step(0.22, since)) *
+          (1 - step(0.5, abs(cell.x - landCell.x) + abs(cell.y - landCell.y)))
+        const hit = max(streak, splash) * (1 - rainHit)
+        rainHit = max(rainHit, hit)
+        rainGroup = mix(rainGroup, mix(mix(6, 7, step(0.5, lean)), mix(4, 2, step(0.11, since)), splash), hit)
+        rainA = mix(rainA, mix(0.75 - 0.35 * clamp(above / max(streakRows, 1), 0, 1), 0.8, splash), hit)
+      }
+      // none in the chat column, none over a shark
+      const useRain = rainHit * rainOn() * (1 - step(0.5, body))
+
+      // which of them this cell shows: rain over a bubble over kelp, none
       // while its switch is off, and none close to a shark
       const clear = smoothstep(20, 120, sd)
-      const useBubble = bubbleHit * step(0.02, lifeNow.y)
-      const useKelp = kelpHit * step(0.02, lifeNow.z) * (1 - useBubble)
+      const useBubble = bubbleHit * step(0.02, lifeNow.y) * (1 - useRain)
+      const useKelp = kelpHit * step(0.02, lifeNow.z) * (1 - useBubble) * (1 - useRain)
       const critA =
         clear *
-        (useBubble * (0.55 + 0.15 * bubbleSize) * bubbleFade * lifeNow.y +
-          useKelp * (1 - 0.5 * kelpTip) * lifeNow.z)
+          (useBubble * (0.55 + 0.15 * bubbleSize) * bubbleFade * lifeNow.y +
+            useKelp * (1 - 0.5 * kelpTip) * lifeNow.z) +
+        useRain * rainA
       const crit = step(0.02, critA)
       // the glyph: EXTRA's rows in order < > . degree o O | / \
       const glyphGroup =
+        useRain * rainGroup +
         useBubble * (2 + bubbleSize) +
         useKelp * (6 + step(0.5, kelpLean) + 2 * step(kelpLean, -0.5))
       const critCell = vec2(EXTRA_COL + glyphGroup * EXTRA_STRIDE + floor(pick.y * EXTRA_EACH), EXTRA_ROW)
@@ -1057,7 +1138,7 @@ export default shader({
       // either. Under the chat they dim past the field.
       const kelpBase = vec3(mix(sharkHead, vec3(0.6, 0.68, 0.82), light))
       const kelpCol = vec3(mix(glyphCol, kelpBase, 0.5) * 1.35)
-      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp) * critA)
+      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp + foamCol * 0.85 * useRain) * critA)
       const lit3 = vec3(mix(flashed, critCol, crit))
       const critDim = mix(1.0, 0.3, column)
       const water = vec3(foamCol * (shine * 0.035 + flash * 0.05) * glassy)

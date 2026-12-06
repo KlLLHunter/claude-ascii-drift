@@ -36,6 +36,7 @@ const BASE: Knobs = {
   glow: 1,
   rim: 1,
   pair: 0,
+  rain: 0,
   style: 0,
   bubbles: 0,
   kelp: 0,
@@ -501,7 +502,7 @@ const packed = (s: DriftSettings, slot: number) => {
   const [liveR = 0, liveG = 0, liveB = 0] = liveOf(s, slot)
   return {
   form: ((k.mode % 3) * 13 + tenths(k.pace * 4, 12)) * 26 + tenths(k.swim * 10, 25),
-  tone: tenths(k.shade * 10, 10) * 16 + slot,
+  tone: (Math.min(3, Math.max(0, Math.round(k.rain))) * 11 + tenths(k.shade * 10, 10)) * 16 + slot,
   // the on/off switches ride on the top of waves and shape (see drift.ts)
   waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
@@ -593,11 +594,12 @@ const aimKnob = async ($: Parameters<typeof update>[0], key: keyof Knobs) => {
 // The knobs that are a way of seeing the sea rather than part of a look: how
 // many sharks, glyphs or blocks, and which small life rises or sways.
 // A template or a ready-made preset keeps them as they are set.
-const prefs = (k: Knobs): Pick<Knobs, 'mode' | 'style' | 'bubbles' | 'kelp'> => ({
+const prefs = (k: Knobs): Pick<Knobs, 'mode' | 'style' | 'bubbles' | 'kelp' | 'rain'> => ({
   mode: k.mode,
   style: k.style,
   bubbles: k.bubbles,
   kelp: k.kelp,
+  rain: k.rain,
 })
 
 // What the settings stand on: the preset in use, or the template. A template
@@ -1349,6 +1351,20 @@ export const register: Register = on => {
             { value: '1', label: 'качаются на дне' },
           ]}
           onSelect={v => void change({ kelp: Number(v) })}
+        />
+
+        {section('Дождь (бета)')}
+        <Select
+          key="rain"
+          label="По бокам от текста: "
+          value={String(Math.round(now.knobs.rain))}
+          options={[
+            { value: '0', label: 'нет' },
+            { value: '1', label: 'капли' },
+            { value: '2', label: 'дождь' },
+            { value: '3', label: 'косой ливень' },
+          ]}
+          onSelect={v => void change({ rain: Number(v) })}
         />
 
         {section('Символы')}

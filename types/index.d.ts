@@ -26,6 +26,9 @@ export type Knobs = {
   // 1 when the second shark has colours of its own (shark2, tail2), 0 when it
   // takes the first one's
   pair: number
+  // rain either side of the chat: 0 none, 1 drops, 2 rain, 3 a slanting
+  // downpour
+  rain: number
   // 0 the cells draw glyphs, 1 solid blocks
   style: number
   // 0 or 1: the rising bubbles, the kelp on the floor
