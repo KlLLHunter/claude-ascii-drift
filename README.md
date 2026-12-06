@@ -13,7 +13,7 @@ A theme mod for the Claude desktop app. The background turns into a living field
   </tr>
 </table>
 
-<p align="center"><img src="docs/ripple-live.webp" width="60%" alt="Glyphs scattering in a ripple around the cursor"><br><sub>The water follows your cursor</sub></p>
+<p align="center"><img src="docs/ripple-live.webp" width="60%" alt="Glyphs scattering in a ripple around the cursor, and a splash where it clicks"><br><sub>The water follows your cursor, and a click sends out a splash</sub></p>
 
 ## Looks
 
@@ -54,6 +54,8 @@ The glyphs can also be drawn as solid blocks: every cell of the field becomes a 
     <td align="center"><sub>A warm look, blocks</sub></td>
   </tr>
 </table>
+
+<p align="center"><img src="docs/blocks-splash.webp" width="50%" alt="Blocks style: clicks send rings of lit squares across the grid"><br><sub>Splashes in blocks</sub></p>
 
 ### Sea life (beta)
 
