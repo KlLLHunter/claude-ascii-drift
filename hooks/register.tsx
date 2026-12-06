@@ -676,12 +676,25 @@ const sameValue = (a: unknown, b: unknown): boolean => {
   )
 }
 
+// The look each session last kept, by session id, so that the watch for
+// other sessions' looks (see session.start) knows its own when it comes back
+// from the store, however late: by then the pane may have moved on.
+const keptHere = new Map<string, Omit<Own, 'at'>>()
+const lookPart = (s: DriftSettings): Omit<Own, 'at'> => {
+  const { at: _at, ...look } = ownPart(s)
+  return look
+}
+const mark = async ($: Api, s: DriftSettings) => {
+  keptHere.set(await $.session.id(), lookPart(s))
+}
+
 // The settings as kept across sessions, all but the open name field. The
 // presets and the extra knobs' fold are always shared. A look changed here
 // stays here: the first change in a session showing the shared look gives it
 // its own, so trying looks in one session leaves the others as they are; the
 // shared look moves only when it is sent out (see spread).
 const keep = async ($: Api, s: DriftSettings) => {
+  await mark($, s)
   const shared = whole(await $.store.get('settings'))
   await $.store.set('settings', { ...shared, presets: s.presets, advanced: s.advanced, naming: '' })
   const { at: _mineAt, ...mine } = ownPart(s)
@@ -709,6 +722,7 @@ const spread = async ($: Api, s: DriftSettings, to: 'all' | 'free' | 'here') => 
     return
   }
   await update($, scope, () => 'shared')
+  await mark($, s)
   await $.store.set('settings', { ...s, naming: '' })
   const { [id]: _mine, ...others } = owns
   await $.store.set('own', to === 'all' ? {} : others)
@@ -721,6 +735,7 @@ const rejoin = async ($: Api) => {
   await $.store.set('own', others)
   await update($, scope, () => 'shared')
   const { now } = await settingsFor($, id)
+  await mark($, now)
   await update($, settings, () => now)
   await freeze($, now)
   await $.theme.set(themeOf(now))
@@ -773,19 +788,21 @@ export const register: Register = on => {
       }
       shown = text
       await update($, scope, () => was)
+      // this session's own look come back: the pane has it, or has moved on
+      // from it, and is not to be put back
+      const mine = keptHere.get(id)
+
+      if (mine !== undefined && sameValue(lookPart(fresh), mine)) {
+        return
+      }
       // the open name field and the extra knobs' fold stay as this pane has them
       const moved = await update($, settings, old => ({
         ...fresh,
         advanced: whole(old).advanced,
         naming: whole(old).naming,
       }))
-      // the atlas is drawn anew only for a look from elsewhere: a change made
-      // here is kept in the store too, and comes back here as one, which
-      // would restart the shader after every change in the pane
-      const { at: _movedAt, ...movedLook } = ownPart(moved)
-      const { at: _heldAt, ...heldLook } = ownPart(held)
-
-      if (!sameValue(movedLook, heldLook)) {
+      // the atlas drawn anew for the look from elsewhere (see freeze)
+      if (!sameValue(lookPart(moved), lookPart(held))) {
         await freeze($, moved)
       }
 
