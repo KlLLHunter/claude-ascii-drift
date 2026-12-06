@@ -309,7 +309,9 @@ const RELAX = 650
 // long the car takes over from the path.
 const PIVOT = 140
 const BOGIE = 420
-const EASE = 90
+const EASE = 160
+// Radians the car may swing from the front at the pivot.
+const HINGE = 0.5
 // Seconds for the map to cool by e, and how wide a shark marks it.
 const FORGET = 150
 const MARK = 380
@@ -536,14 +538,22 @@ function pathAt(sk: number, s: number, f: vec4): vec2 {
 // the rear bogie, which stands on the path further back; the tail overhangs
 // behind it. On a straight that is the path itself, but in a sharp turn the
 // car cuts across the arc and the tail swings out behind instead of
-// following the bend round. The car takes over from the path over a short
+// following the bend round. The coupling swings only so far. The car takes over from the path over a short
 // stretch past the pivot, so there is no kink.
 function trailAt(sk: number, s: number, f: vec4, sc: number): vec2 {
   const pivotS = PIVOT * sc
   const pivot = pathAt(sk, pivotS, f)
   const bogie = pathAt(sk, BOGIE * sc, f)
   const run = vec2(bogie - pivot)
-  const car = vec2(pivot + (run / max(length(run), 0.001)) * max(s - pivotS, 0))
+  const want = vec2(run / max(length(run), 0.001))
+  // the coupling bends HINGE at most from the front's own line at the pivot,
+  // so in a tight turn the car does not stand across the shark
+  const front = pathAt(sk, max(pivotS - 60 * sc, 0), f)
+  const line = vec2(pivot - front)
+  const ref = vec2(line / max(length(line), 0.001))
+  const turn = clamp(atan(ref.x * want.y - ref.y * want.x, dot(ref, want)), 0 - HINGE, HINGE)
+  const carDir = vec2(ref.x * cos(turn) - ref.y * sin(turn), ref.x * sin(turn) + ref.y * cos(turn))
+  const car = vec2(pivot + carDir * max(s - pivotS, 0))
   const onPath = pathAt(sk, s, f)
   return vec2(mix(onPath, car, smoothstep(pivotS, pivotS + EASE * sc, s)))
 }
