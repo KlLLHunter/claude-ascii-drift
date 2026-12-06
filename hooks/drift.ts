@@ -113,24 +113,24 @@ const REF_FULL = 177
 // tone: (palette * 11 + shade tenths) * 11 + sheen tenths. palette: which set
 // of PALETTES rows; shade (0 to 1): how calm the page is kept under the text;
 // sheen (0 to 1): how much of the prism's colours ripple over the sharks.
-// waves: ripple tenths * 21 + splash tenths. ripple: how much a
-// moving cursor stirs the water; splash: how big a press is. Each 0 to 2.
-// (The 441 step of waves is no longer used: the small fish are gone.)
-// lamp: bubbles * 441 + light tenths * 21 + glint twentieths. light (0 to 2):
-// how strong the light is, the pool on the page, the glow and the flash of a
-// press; glint (0 to 1): the prism glint. bubbles (0 or 1): rising bubbles.
+// waves: bubbles * 441 + ripple tenths * 21 + splash tenths. ripple: how
+// much a moving cursor stirs the water; splash: how big a press is. Each 0
+// to 2. bubbles (0 or 1): rising bubbles.
+// lamp: light tenths * 21 + glint twentieths. light (0 to 2): how strong the
+// light is, the pool on the page, the glow and the flash of a press; glint
+// (0 to 1): the prism glint.
 // shape: kelp * 441 + bright twentieths * 21 + outline tenths. bright (0.5 to
 // 1.5, as 0.5 + twentieths): the field's glyphs; outline (0 to 2): how wide
 // the dark border round each shark is, 1 as first drawn. kelp (0 or 1): the
 // weed on the sea floor.
-// A switch rides on the top of each of these three values, one to a value. At
-// the bottom it would blink while a slider moved the part above it, since
-// the app eases a value through everything between; on top, a slider only
-// moves its parts inside the 441 steps below it. A switch's own change does
-// sweep its value's parts for a moment, which no one sees in waves (a ripple
-// and a splash only show with a cursor) but shows as a pulse of light or
-// brightness in lamp and shape. Each is rounded to a whole step before it is
-// split, as 881 steps over 1024 land between whole numbers.
+// A switch rides on the top of waves and of shape. At the bottom it would
+// blink while a slider moved the part above it, since the app eases a value
+// through everything between; on top, a slider only moves its parts inside
+// the 441 steps below it. A switch's own change does sweep its value's parts
+// for a moment, which no one sees in waves (a ripple and a splash only show
+// with a cursor) but shows as a short pulse of brightness in shape. Each is
+// rounded to a whole step before it is split, as 881 steps over 1024 land
+// between whole numbers.
 // body: style * 286 + shark lightness tenths * 26 + swim tenths. style: 0
 // glyphs, 1 solid blocks. The lightness (1 to 10, 0
 // for the part's own) of a picked shark colour, 10 white for grey; swim (0 to
@@ -142,7 +142,7 @@ const knob = values({
   form: [0, 779],
   tone: [0, 604],
   waves: [0, 881],
-  lamp: [0, 881],
+  lamp: [0, 440],
   shape: [0, 881],
   body: [0, 571],
   tintA: [0, 1023],
@@ -186,31 +186,22 @@ function knobSwim(): number {
 function knobSharkLight(): number {
   return high(bodyRest(), 26) / 10
 }
-// waves, lamp and shape: a switch * 441 + the parts below; rounded to whole
-// steps first
+// waves and shape: a switch * 441 + the parts below; rounded to whole steps
+// first
 function wavesAll(): number {
   return floor(knob.waves + 0.5)
-}
-function lampAll(): number {
-  return floor(knob.lamp + 0.5)
 }
 function shapeAll(): number {
   return floor(knob.shape + 0.5)
 }
-function knobFish(): number {
-  return step(441, wavesAll())
-}
 function knobBubbles(): number {
-  return step(441, lampAll())
+  return step(441, wavesAll())
 }
 function knobKelp(): number {
   return step(441, shapeAll())
 }
 function wavesRest(): number {
-  return wavesAll() - knobFish() * 441
-}
-function lampRest(): number {
-  return lampAll() - knobBubbles() * 441
+  return wavesAll() - knobBubbles() * 441
 }
 function shapeRest(): number {
   return shapeAll() - knobKelp() * 441
@@ -222,7 +213,7 @@ function knobSplash(): number {
   return low(wavesRest(), 21) / 10
 }
 function knobLight(): number {
-  return high(lampRest(), 21) / 10
+  return high(knob.lamp, 21) / 10
 }
 function knobBright(): number {
   return 0.5 + high(shapeRest(), 21) / 20
@@ -231,7 +222,7 @@ function knobOutline(): number {
   return low(shapeRest(), 21) / 10
 }
 function knobGlint(): number {
-  return low(lampRest(), 21) / 20
+  return low(knob.lamp, 21) / 20
 }
 
 // One channel of a hue, 0 to 1 round the wheel.
@@ -614,14 +605,14 @@ function trailAt(sk: number, s: number, sc: number): vec2 {
 const BUBBLE_LANES = 0.03
 const KELP_LANES = 0.06
 
-// How much of each small thing shows: x the fish, y the bubbles, z the kelp.
+// How much of each small thing shows: y the bubbles, z the kelp (x unused).
 // Each eases to its switch, so a switch fades them in and out, and a change
 // that clears the buffers brings them in gently. One texel.
 const life: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
   const was = life.at(vec2(0, 0))
   const k = 1 - exp(-min(dt, 0.1) * 2.5)
   return vec4(
-    was.x + (knobFish() - was.x) * k,
+    0,
     was.y + (knobBubbles() - was.y) * k,
     was.z + (knobKelp() - was.z) * k,
     1,
@@ -870,21 +861,21 @@ export default shader({
       const shape = mix(mix(2, 0, step(0.11, level)), 3, step(level, -0.09))
       const shaped = step(0.5, wet) * step(0.045, abs(level))
       const waterCell = vec2(CELLS.at(shape * WATER_EACH + floor(pick.x * WATER_EACH)))
-      // THE SMALL LIFE: fish, bubbles and kelp, each worked out for this cell
-      // alone (no state but the fish's buffer), each drawn with a glyph from
+      // THE SMALL LIFE: bubbles and kelp, each worked out for this cell
+      // alone, each drawn with a glyph from
       // the atlas's EXTRA cells, and all faded out near a shark.
       const lifeNow = life.at(vec2(0, 0))
       const svScale = max(size.x / VW, size.y / VH)
       const pageOff = vec2((size.x - VW * svScale) * 0.5, (size.y - VH * svScale) * 0.5)
-      // the lowest row the window shows, and rows up from it
-      const floorRow = floor((size.y - 0.01) / cellH)
-      const rowsUp = floorRow - cell.y
+      // rows run up the window here, row 0 the bottom one; the top row
+      const topRow = floor((size.y - 0.01) / cellH)
+      const rowsUp = cell.y
 
       // bubbles rise in lanes: a lane is a column with a bubble now and then,
       // two a time one behind the other, on a path that wobbles a cell to
       // either side. A bubble grows as it rises. Each lane's bubbles run on a
       // loop bubbleSpan rows long, from just under the window to above it.
-      const bubbleSpan = floorRow + 12
+      const bubbleSpan = topRow + 12
       let bubbleHit = 0
       let bubbleSize = 0
       let bubbleFade = 1
@@ -896,14 +887,14 @@ export default shader({
         const launch = fract(bubId * 91.3) * bubbleSpan
         for (const k of range(0, 2)) {
           const climb = mod(launch + rise * time - k * 9, bubbleSpan)
-          const row = floorRow + 3 - climb
+          const row = climb - 3
           const wobble = floor(1.4 * sin(row * 0.21 + time * 0.35 + bubId * 6.28) + 0.5)
           const bubHere =
             bubLive * (1 - step(0.5, abs(bubLane + wobble - cell.x))) * (1 - step(0.5, abs(floor(row + 0.5) - cell.y)))
           const grown = climb / bubbleSpan
           bubbleHit = max(bubbleHit, bubHere)
           bubbleSize = mix(bubbleSize, step(0.3, grown) + step(0.55, grown) + step(0.8, grown), bubHere)
-          bubbleFade = mix(bubbleFade, smoothstep(floorRow + 3, floorRow - 6, row), bubHere)
+          bubbleFade = mix(bubbleFade, smoothstep(-3, 6, row), bubHere)
         }
       }
 
@@ -928,7 +919,7 @@ export default shader({
         kelpTip = mix(kelpTip, rowsUp / tall, kelpHere)
       }
 
-      // which of them this cell shows: a fish over a bubble over kelp, none
+      // which of them this cell shows: a bubble over kelp, none
       // while its switch is off, and none close to a shark
       const clear = smoothstep(20, 120, sd)
       const useBubble = bubbleHit * step(0.02, lifeNow.y)
@@ -943,7 +934,7 @@ export default shader({
         useBubble * (2 + bubbleSize) +
         useKelp * (6 + step(0.5, kelpLean) + 2 * step(kelpLean, -0.5))
       const critCell = vec2(EXTRA_COL + glyphGroup * EXTRA_STRIDE + floor(pick.y * EXTRA_EACH), EXTRA_ROW)
-      // as blocks they are solid too, but a fish's tail keeps its fork
+      // as blocks they are solid too
       const solidPart = useBubble + useKelp
 
       const src = vec2(mix(mix(mix(fieldCell, waterCell, shaped), denseCell, step(0.5, body)), critCell, crit))
@@ -1040,11 +1031,11 @@ export default shader({
       }
       const lift = 1 + shine * 1.6 * knobLight() + flash * 1.2
       const flashed = vec3(mix(ink3, foamCol, clamp(flash * 0.5, 0, 0.5) * (1 - body)))
-      // the small life's colours: the fish in the sharks' colour touched with
-      // the light's, the bubbles in foam, the kelp between the field and the
-      // sharks and calmer than either. Under the chat they dim past the field.
-      const fishBase = vec3(mix(sharkHead, vec3(0.6, 0.68, 0.82), light))
-      const kelpCol = vec3(mix(glyphCol, fishBase, 0.5) * 1.35)
+      // the small life's colours: the bubbles in foam, the kelp between the
+      // field and the sharks (touched with the light's) and calmer than
+      // either. Under the chat they dim past the field.
+      const kelpBase = vec3(mix(sharkHead, vec3(0.6, 0.68, 0.82), light))
+      const kelpCol = vec3(mix(glyphCol, kelpBase, 0.5) * 1.35)
       const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp) * critA)
       const lit3 = vec3(mix(flashed, critCol, crit))
       const critDim = mix(1.0, 0.3, column)
@@ -1061,7 +1052,7 @@ export default shader({
       const tone = vec3(glow3 / max(max(glow3.x, max(glow3.y, glow3.z)), 0.001))
       const glyphInk = vec3(glyphTint * mix(vec3(1.0), tone * 1.4, 0.55))
       const sharkInk = vec3(sharkTint * mix(vec3(1.0), tone * 1.6, 0.5))
-      // the fish print in the sharks' ink, the kelp partly, the bubbles in
+      // the kelp prints partly in the sharks' ink, the bubbles in
       // the field's
       const critInk = vec3(mix(glyphInk, sharkInk, 0.25 * useBubble + 0.6 * useKelp))
       const inkCol = vec3(mix(mix(glyphInk, sharkInk, body), critInk, crit))

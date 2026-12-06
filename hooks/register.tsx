@@ -374,9 +374,9 @@ const tenths = (v: number, top: number) => Math.min(top, Math.max(0, Math.round(
 const packed = (k: Knobs, c: Colors) => ({
   form: (k.mode * 10 + (c.page ?? 0)) * 13 + tenths(k.pace * 4, 12),
   tone: (k.palette * 11 + tenths(k.shade * 10, 10)) * 11 + tenths(k.sheen * 10, 10),
-  // the on/off switches ride on the top of waves, lamp and shape (see drift.ts)
-  waves: tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
-  lamp: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
+  // the on/off switches ride on the top of waves and shape (see drift.ts)
+  waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
+  lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
   shape: (k.kelp >= 0.5 ? 441 : 0) + tenths((k.bright - 0.5) * 20, 20) * 21 + tenths(k.outline * 10, 20),
   // the lightness only counts for a picked colour
   body:
