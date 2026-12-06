@@ -365,9 +365,9 @@ function routeArc(t: number, first: number, lap: number): number {
 
 // A shark seen from above, in its own frame: u runs tail (-) to head (+), v
 // across. sc is its size; beat is how fast it sweeps its tail, and phase
-// keeps two sharks from stroking in step. Answers a signed distance in page
-// units: below 0 is inside.
-function shark(u0: number, v0: number, t: number, sc: number, beat: number, phase: number): number {
+// keeps two sharks from stroking in step. head is 1 to draw the hammer, 0 to
+// leave it out. Answers a signed distance in page units: below 0 is inside.
+function shark(u0: number, v0: number, t: number, sc: number, beat: number, phase: number, head: number): number {
   const u = u0 / sc
   // the body swings more toward the tail
   const swing = clamp((140 - u) / 420, 0, 1)
@@ -383,7 +383,7 @@ function shark(u0: number, v0: number, t: number, sc: number, beat: number, phas
 
   // the hammer: a wide, solid head, swept back a little at its tips
   const hu = u - 228 + 0.0018 * v * v
-  d = min(d, max(abs(hu) - 26 * (1 - 0.25 * smoothstep(80, 150, av)), av - 150))
+  d = min(d, max(abs(hu) - 26 * (1 - 0.25 * smoothstep(80, 150, av)), av - 150) + (1 - head) * 100000)
 
   // pectoral fins, long and swept back
   d = min(d, capsule(vec2(u, av), vec2(75, 26), vec2(-40, 140), 17, 6))
@@ -427,9 +427,12 @@ function sharkFrame(centre: vec2, t: number, first: number, lap: number, sc: num
     prev = q
   }
   const bodyU = 150 * sc - (neckA - bestArc)
-  // the head counts only ahead of the neck; the nearer shape wins
-  const dHead = shark(headU, vh, t, sc, beat, phase) + (1 - step(0, uh)) * 100000
-  const dBody = shark(bodyU, bestV, t, sc, beat, phase)
+  // the head counts only ahead of the neck; the nearer shape wins. The hammer
+  // is drawn by the head alone: ahead of the neck the trail's nearest point
+  // is the neck itself, so the body's frame would lay the hammer out in a
+  // ring round it, a ghost arc in front of the real hammer.
+  const dHead = shark(headU, vh, t, sc, beat, phase, 1) + (1 - step(0, uh)) * 100000
+  const dBody = shark(bodyU, bestV, t, sc, beat, phase, 0)
   const useHead = step(dHead, dBody)
   return vec3(mix(bodyU, headU, useHead), mix(bestV, vh, useHead), min(dHead, dBody))
 }
