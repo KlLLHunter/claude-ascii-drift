@@ -286,6 +286,10 @@ const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string
 // gives it, which the shader keeps until the atlas is drawn anew.
 const SWATCH_COL = 92
 const SWATCH_ROW = 21
+// A swatch is a small square at its cell's middle, where the shader reads
+// it: whole cells showed as a row of coloured blocks while the shader loads,
+// when the app shows the atlas as it is. Some 3 pixels on screen at least.
+const SWATCH_SIZE = 6
 const SWATCHES: Part[] = ['page', 'glyph', 'shark', 'tail', 'light']
 // the entries past the colours: the sharks' shading and brightness, their rim
 const SLOT_SHADING = 5
@@ -313,7 +317,8 @@ const swatchesOf = (s: DriftSettings) => {
   return fills
     .flatMap((fill, i) =>
       [SWATCH_ROW, 59 - SWATCH_ROW].map(
-        r => `<rect x="${((SWATCH_COL + i) * 16.2).toFixed(1)}" y="${r * 30}" width="16.2" height="30" fill="${fill}"/>`,
+        r =>
+          `<rect x="${((SWATCH_COL + i + 0.5) * 16.2 - SWATCH_SIZE / 2).toFixed(1)}" y="${(r + 0.5) * 30 - SWATCH_SIZE / 2}" width="${SWATCH_SIZE}" height="${SWATCH_SIZE}" fill="${fill}"/>`,
       ),
     )
     .join('')
