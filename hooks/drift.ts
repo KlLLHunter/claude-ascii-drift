@@ -368,7 +368,14 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
       const dt2 = vec2(c - theirs)
       const do2 = vec2(c - them)
       const dm = vec2(c - pos)
+      // a cell it is already at, or one inside a turning circle, would be
+      // picked again every frame: the shark would swim round it, coiled
+      const cl = vec2(c - (pos + vec2(-dir0.y, dir0.x) * turnR))
+      const cr = vec2(c - (pos - vec2(-dir0.y, dir0.x) * turnR))
+      const unfit =
+        step(length(dm), ARRIVE + 250) + step(min(length(cl), length(cr)), turnR * 1.1)
       const score =
+        unfit * 1000 +
         seen.at(vec2(i, j)).x +
         2 * hash1(epoch + i * 17 + j * 31) +
         8 * exp(-dot(dt2, dt2) / (2 * 900 * 900)) * both +
@@ -389,10 +396,12 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
   const toward = vec2(g / max(length(g), 1))
   const sway = (noise1(t / 6 + k * 40 + seed) - 0.5) * 1.6
   let want = vec2(toward.x * cos(sway) - toward.y * sin(sway), toward.x * sin(sway) + toward.y * cos(sway))
-  // aside from the other shark ahead, while it is in the mood
+  // aside from the other shark while it is ahead, within a cone in front,
+  // and in the mood; a wider reach had two sharks yield round each other in
+  // circles
   const polite = smoothstep(0.15, 0.4, noise1(t / 23 + k * 71 + seed * 3)) * both
   const d = vec2(vec2(o0.x, o0.y) - pos)
-  const ahead = smoothstep(-200, 200, dot(d, dir))
+  const ahead = smoothstep(0.35, 0.75, dot(d, dir) / max(length(d), 1))
   const push = polite * ahead * max(1 - length(d) / mix(AVOID.x, AVOID.y, k), 0) * 4
   const side = 1 - 2 * step(0, dir.x * d.y - dir.y * d.x)
   want = vec2(want + vec2(-dir.y, dir.x) * side * push)
