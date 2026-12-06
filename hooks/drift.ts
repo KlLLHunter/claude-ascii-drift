@@ -110,8 +110,8 @@ const REF_FULL = 177
 // form: (sharks * 13 + pace quarters) * 26 + swim tenths. sharks: how many
 // swim (0 to 2); pace (0 to 3): how fast the field's glyphs change; swim (0 to
 // 2.5): how fast the sharks swim, 1 as the routes were made.
-// tone: (rain * 11 + shade tenths) * 16 + slot. rain: 0 none, else which
-// kind (see RAIN); shade (0 to 1): how calm the page is kept under the text;
+// tone: (rain * 11 + shade tenths) * 16 + slot. rain: 0 none, 1 rain, 2
+// rain that splashes (see RAIN); shade (0 to 1): how calm the page is kept under the text;
 // slot: which entry of `paint` the live colour is for (see paint).
 // waves: bubbles * 441 + ripple tenths * 21 + splash tenths. ripple: how
 // much a moving cursor stirs the water; splash: how big a press is. Each 0
@@ -287,15 +287,15 @@ function ink(q: vec2, local: vec2, solid: number): number {
 // shading to the tail starts and ends along the shark and half their
 // brightness, 6 half their light rim, how much of the prism's colours ripple
 // over them (sheen) and 1 when the second shark has colours of its own; then
-// 7 the second shark's head and 8 its tail; then 9 the switches (see
-// switches). The field's glyphs are kept off these cells.
+// 7 the second shark's head and 8 its tail; then the rain's, 9 to 12 (see
+// RAIN); then 13 the switches (see switches). The field's glyphs are kept off these cells.
 // The atlas is drawn anew only when the look changes as a whole: a new atlas
 // restarts the shader, every buffer cleared and the sharks set off afresh.
 // What changes in the pane comes as the live colour in `values` instead, and
 // `paint` keeps it.
 const SWATCH_COL = 92
 const SWATCH_ROW = 21
-const SWATCH_COUNT = 10
+const SWATCH_COUNT = 14
 function swatch(i: number): vec3 {
   const c = scene.sample(atlasUv(vec2((SWATCH_COL + i + 0.5) * ACW, (SWATCH_ROW + 0.5) * ACH)))
   return vec3(c.r, c.g, c.b)
@@ -305,7 +305,7 @@ function swatch(i: number): vec3 {
 // when the cells draw solid blocks instead of glyphs. In the atlas as 255 or 0,
 // the palette times 40.
 function switches(): vec3 {
-  const c = swatch(9)
+  const c = swatch(13)
   return vec3(step(0.5, c.x), floor(c.y * 255 / 40 + 0.5), step(0.5, c.z))
 }
 
@@ -729,27 +729,50 @@ function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: numbe
 }
 
 // RAIN on the water either side of the chat, seen from above like the rest:
-// drop n lands at second n / rate, at dropAt(n). It falls as a leaning
-// streak, splashes where it lands, and a small ring of dots spreads from
-// there and fades. Drops a second, by how thick the rain is set.
-const RAIN = table([[12, 0, 0, 0], [20, 0, 0, 0], [30, 0, 0, 0]])
-// How fast a streak falls, in points a second, the most seconds it shows,
-// its length in rows; how long a splash and a ring last, in seconds, and how
-// far a ring spreads, in points.
+// drop n lands at second n / rate, at dropAt(n). It falls as a streak that
+// may lean, may splash where it lands, and a small ring of dots spreads from
+// there and fades; it may also stir the water itself (see wave). Its knobs
+// come as entries of `paint`: RAIN_SHAPE (how many a second, the lean, the
+// streak's length) and RAIN_RING (the ring's reach and how long it lasts, the
+// stir); its colours as RAIN_COLOUR (the streaks) and RING_COLOUR.
+const RAIN_COLOUR = 9
+const RING_COLOUR = 10
+const RAIN_SHAPE = 11
+const RAIN_RING = 12
+// How fast a streak falls, in points a second, and the most seconds it shows;
+// how long a splash lasts, in seconds.
 const RAIN_FALL = 1000
 const RAIN_SHOWN = 0.24
-const STREAK_ROWS = 3
 const SPLASH_FOR = 0.1
-const RING_FOR = 0.42
-const RING_REACH = 46
-// drops looked at a cell: those landed within RING_FOR, then those falling
-const RAIN_PAST = 13
+// drops looked at a cell: those landed lately, then those falling
+const RAIN_PAST = 20
 const RAIN_AHEAD = 8
+// tone's rain: 0 none, 1 rain, 2 rain that splashes
 function rainOn(): number {
   return step(0.5, knobRain())
 }
+function rainSplashes(): number {
+  return step(1.5, knobRain())
+}
+// drops a second, 4 to 30
 function rainRate(): number {
-  return vec4(RAIN.at(clamp(knobRain() - 1, 0, 2))).x
+  return 4 + 26 * painted(RAIN_SHAPE).x
+}
+// columns the streak leans a row up, -1 to 1
+function rainLean(): number {
+  return painted(RAIN_SHAPE).y * 2 - 1
+}
+// the streak's length in rows, 0 to 6: 0, no streak, the drops just land
+function rainRows(): number {
+  return floor(painted(RAIN_SHAPE).z * 6 + 0.5)
+}
+// how far a ring spreads, in points, 0 to 120: 0, no ring
+function ringReach(): number {
+  return painted(RAIN_RING).x * 120
+}
+// how long a ring lasts, in seconds, 0.15 to 0.8
+function ringFor(): number {
+  return 0.15 + 0.65 * painted(RAIN_RING).y
 }
 // Where drop n lands, in uv: either side of the chat column, never in it.
 function dropAt(n: number): vec2 {
@@ -760,6 +783,34 @@ function dropAt(n: number): vec2 {
   const wr = max(1 - right, 0)
   const u = hash1(n * 1.371 + 0.17) * (wl + wr)
   return vec2(mix(u, right + (u - wl), step(wl, u)), 0.04 + 0.92 * hash1(n * 7.913 + 3.1))
+}
+
+// Whether tone has held still for a few frames: x it last frame, y how many
+// frames in a row it has not moved. While the pane switches the live colour
+// from one entry of `paint` to another, tone's slot eases through the entries
+// between, and the colour eases with it: none of that is kept.
+const mail: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
+  const was = mail.at(vec2(0, 0))
+  const still = step(abs(knob.tone - was.x), 0.01)
+  return vec4(knob.tone, min(was.y + 1, 100) * still, 0, 1)
+})
+
+// The colours and the sharks' knobs as changed in the pane since the atlas was
+// drawn: x is the entry, as the swatches (0 to 12); rgb the live colour last
+// kept for it, w 1 once one was. While the slot holds still, the live colour
+// is kept for its entry each frame; an entry with none takes its swatch. The
+// buffer starts empty, and empties when the shader restarts, as the atlas is
+// drawn anew: then every entry is its swatch again.
+const paint: Buffer = buffer({ size: [13, 1], float: 32, filter: 'nearest' }, p => {
+  const i = p.cell.x
+  const was = paint.at(vec2(i, 0))
+  const take = step(3, mail.at(vec2(0, 0)).y) * (1 - step(0.5, abs(knobSlot() - i)))
+  return vec4(mix(was, vec4(knob.liveR, knob.liveG, knob.liveB, 1), take))
+})
+// entry i: its live colour once one was kept, else its swatch
+function painted(i: number): vec3 {
+  const c = paint.at(vec2(i, 0))
+  return vec3(mix(swatch(i), vec3(c.x, c.y, c.z), step(0.5, c.w)))
 }
 
 // Water: a wave field a quarter as sharp as the window, stepped twice a
@@ -783,36 +834,14 @@ const wave: Buffer = buffer({ scale: 0.25, float: 16, repeat: 2 }, p => {
     const moved = min(length(vec2(ptr.at - ptr.was)), 24)
     h += glide * moved * 0.002 * knobRipple() * exp(-(d * d) / (7 * 7))
   }
+  // a raindrop landing this frame, where the rain stirs the water
+  const rate = rainRate()
+  const due = floor(time * rate)
+  const landed = step(0.5, due - floor(max(time - dt, 0) * rate)) * rainOn()
+  const dp = vec2(p.point - dropAt(due) * size)
+  h += landed * 0.35 * painted(RAIN_RING).z * exp(-dot(dp, dp) / 16)
   return vec4(h, here.x, 0, 1)
 })
-
-// Whether tone has held still for a few frames: x it last frame, y how many
-// frames in a row it has not moved. While the pane switches the live colour
-// from one entry of `paint` to another, tone's slot eases through the entries
-// between, and the colour eases with it: none of that is kept.
-const mail: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
-  const was = mail.at(vec2(0, 0))
-  const still = step(abs(knob.tone - was.x), 0.01)
-  return vec4(knob.tone, min(was.y + 1, 100) * still, 0, 1)
-})
-
-// The colours and the sharks' knobs as changed in the pane since the atlas was
-// drawn: x is the entry, as the swatches (0 to 8); rgb the live colour last
-// kept for it, w 1 once one was. While the slot holds still, the live colour
-// is kept for its entry each frame; an entry with none takes its swatch. The
-// buffer starts empty, and empties when the shader restarts, as the atlas is
-// drawn anew: then every entry is its swatch again.
-const paint: Buffer = buffer({ size: [9, 1], float: 32, filter: 'nearest' }, p => {
-  const i = p.cell.x
-  const was = paint.at(vec2(i, 0))
-  const take = step(3, mail.at(vec2(0, 0)).y) * (1 - step(0.5, abs(knobSlot() - i)))
-  return vec4(mix(was, vec4(knob.liveR, knob.liveG, knob.liveB, 1), take))
-})
-// entry i: its live colour once one was kept, else its swatch
-function painted(i: number): vec3 {
-  const c = paint.at(vec2(i, 0))
-  return vec3(mix(swatch(i), vec3(c.x, c.y, c.z), step(0.5, c.w)))
-}
 
 // How far the sharks have swum, in seconds: time run at the speed the
 // settings ask, added up frame by frame so a change of speed never makes
@@ -984,10 +1013,15 @@ export default shader({
       // rain: the streaks of the drops about to land, each falling to where
       // it lands; where one just landed, a splash, then a ring of dots
       const rainPer = rainRate()
+      const lean = rainLean()
+      const streakRows = rainRows()
+      const reach = ringReach()
+      const ringLasts = ringFor()
       const rainDue = floor(time * rainPer)
       let rainHit = 0
       let rainGroup = 0
       let rainA = 0
+      let rainRinged = 0
       for (const j of range(0, RAIN_PAST + RAIN_AHEAD)) {
         const drop = rainDue - (RAIN_PAST - 1) + j
         const toGo = drop / rainPer - time
@@ -996,27 +1030,32 @@ export default shader({
         const landCell = vec2(floor((landAt.x * size.x) / cellW), floor((landAt.y * size.y) / cellH))
         // rows above where it lands: its head, then its tail above that
         const above = cell.y - landCell.y - (toGo * RAIN_FALL) / cellH
-        const onLine = 1 - step(0.5, abs(cell.x - (landCell.x + floor(cell.y - landCell.y + 0.5))))
+        const onLine = 1 - step(0.5, abs(cell.x - (landCell.x + floor(lean * (cell.y - landCell.y) + 0.5))))
         const streak =
-          step(0.0001, toGo) * (1 - step(RAIN_SHOWN, toGo)) * step(0, above) * (1 - step(STREAK_ROWS, above)) * onLine
+          step(0.0001, toGo) * (1 - step(RAIN_SHOWN, toGo)) * step(0, above) * (1 - step(streakRows, above)) * onLine
         // o, then .
         const atLand = 1 - step(0.5, abs(cell.x - landCell.x) + abs(cell.y - landCell.y))
-        const splash = step(0, since) * (1 - step(SPLASH_FOR, since)) * atLand
+        const splash = rainSplashes() * step(0, since) * (1 - step(SPLASH_FOR, since)) * atLand
         // the ring: cells whose middle is as far from where it landed as the
         // ring has spread, in points
-        const spread = clamp(since / RING_FOR, 0, 1)
+        const spread = clamp(since / ringLasts, 0, 1)
         const off = vec2((cell.x - landCell.x) * cellW, (cell.y - landCell.y) * cellH)
+        const startR = min(cellW * 0.8, reach)
         const ring =
-          step(SPLASH_FOR * 0.6, since) * (1 - step(RING_FOR, since)) * (1 - atLand) *
-          (1 - step(cellW * 0.6, abs(length(off) - (cellW * 0.8 + spread * (RING_REACH - cellW * 0.8)))))
+          step(1, reach) * step(SPLASH_FOR * 0.6 * rainSplashes(), since) * (1 - step(ringLasts, since)) *
+          (1 - atLand * rainSplashes()) *
+          (1 - step(cellW * 0.6, abs(length(off) - (startR + spread * (reach - startR)))))
         const hit = max(max(streak, splash), ring) * (1 - rainHit)
         rainHit = max(rainHit, hit)
-        rainGroup = mix(rainGroup, mix(mix(7, 2, ring), mix(4, 2, step(SPLASH_FOR * 0.5, since)), splash), hit)
+        // | straight, / leaning right, \ leaning left
+        const streakGroup = mix(mix(6, 7, step(0.3, lean)), 8, step(lean, -0.3))
+        rainGroup = mix(rainGroup, mix(mix(streakGroup, 2, ring), mix(4, 2, step(SPLASH_FOR * 0.5, since)), splash), hit)
         rainA = mix(
           rainA,
-          mix(mix(0.75 - 0.35 * clamp(above / STREAK_ROWS, 0, 1), 0.7 * (1 - spread), ring), 0.8, splash),
+          mix(mix(0.75 - 0.35 * clamp(above / max(streakRows, 1), 0, 1), 0.7 * (1 - spread), ring), 0.8, splash),
           hit,
         )
+        rainRinged = mix(rainRinged, max(ring, splash), hit)
       }
       // none in the chat column, none over a shark
       const useRain = rainHit * rainOn() * (1 - step(0.5, body))
@@ -1139,7 +1178,9 @@ export default shader({
       // either. Under the chat they dim past the field.
       const kelpBase = vec3(mix(sharkHead, vec3(0.6, 0.68, 0.82), light))
       const kelpCol = vec3(mix(glyphCol, kelpBase, 0.5) * 1.35)
-      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp + foamCol * 0.85 * useRain) * critA)
+      const dropTint = vec3(mix(painted(RAIN_COLOUR), painted(RING_COLOUR), rainRinged))
+      const dropCol = vec3(mix(dropTint, vec3(0.9, 0.9, 0.93), light * 0.5))
+      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp + dropCol * 0.85 * useRain) * critA)
       const lit3 = vec3(mix(flashed, critCol, crit))
       const critDim = mix(1.0, 0.3, column)
       const water = vec3(foamCol * (shine * 0.035 + flash * 0.05) * glassy)
@@ -1157,7 +1198,7 @@ export default shader({
       const sharkInk = vec3(sharkTint * mix(vec3(1.0), tone * 1.6, 0.5))
       // the kelp prints partly in the sharks' ink, the bubbles in
       // the field's
-      const critInk = vec3(mix(glyphInk, sharkInk, 0.25 * useBubble + 0.6 * useKelp))
+      const critInk = vec3(mix(mix(glyphInk, sharkInk, 0.25 * useBubble + 0.6 * useKelp), dropTint, useRain))
       const inkCol = vec3(mix(mix(glyphInk, sharkInk, body), critInk, crit))
       const lightOut = vec3(mix(calmPaper, inkCol, strength))
       // the bare page until the window has settled, then the field fades in

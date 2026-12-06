@@ -26,9 +26,21 @@ export type Knobs = {
   // 1 when the second shark has colours of its own (shark2, tail2), 0 when it
   // takes the first one's
   pair: number
-  // rain either side of the chat: 0 none, 1 drops, 2 rain, 3 a slanting
-  // downpour
+  // rain either side of the chat: 0 none, 1 rain (versions 0.9.0 and 0.9.1
+  // kept 1 to 3, how thick it was)
   rain: number
+  // drops a second (4 to 30); columns the streaks lean a row up (-1 to 1);
+  // their length in rows (0 to 6, 0 for no streaks); 1 when a drop splashes
+  rainDensity: number
+  rainLean: number
+  rainLength: number
+  rainSplash: number
+  // the ring a drop sends out: how far it spreads, in points (0 to 120, 0 for
+  // none), and for how many seconds (0.15 to 0.8); and how much a drop stirs
+  // the water itself (0 to 1)
+  ringSize: number
+  ringTime: number
+  rainStir: number
   // 0 the cells draw glyphs, 1 solid blocks
   style: number
   // 0 or 1: the rising bubbles, the kelp on the floor
@@ -39,7 +51,8 @@ export type Knobs = {
 // The parts a colour is picked for: the page, the field's glyphs, the sharks
 // and the light (foam, flash, the pool on the page).
 // shark2 and tail2: the second shark's, when the sharks are coloured apart
-export type Part = 'page' | 'glyph' | 'shark' | 'tail' | 'light' | 'shark2' | 'tail2'
+// drops and rings: the rain's streaks, and its splashes and rings
+export type Part = 'page' | 'glyph' | 'shark' | 'tail' | 'light' | 'shark2' | 'tail2' | 'drops' | 'rings'
 
 // Colours picked by hand, as #rrggbb; a part left out takes its template's
 // (the tail: no shading, the sharks' colour to the tip). Versions before 0.7.1
@@ -74,8 +87,8 @@ export type DriftSettings = {
 export type Scope = 'shared' | 'own'
 
 // What the settings pane has unfolded in this session: the part whose colour
-// picker is open ('' for none) and the sharks' extra knobs.
-export type PaneView = { open: Part | ''; sharkMore: boolean }
+// picker is open ('' for none), the sharks' extra knobs and the rain's.
+export type PaneView = { open: Part | ''; sharkMore: boolean; rainMore?: boolean }
 
 declare module 'claude-code' {
   interface PluginState {

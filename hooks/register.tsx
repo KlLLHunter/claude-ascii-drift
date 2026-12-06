@@ -37,6 +37,13 @@ const BASE: Knobs = {
   rim: 1,
   pair: 0,
   rain: 0,
+  rainDensity: 20,
+  rainLean: 1,
+  rainLength: 3,
+  rainSplash: 1,
+  ringSize: 46,
+  ringTime: 0.42,
+  rainStir: 0,
   style: 0,
   bubbles: 0,
   kelp: 0,
@@ -164,7 +171,15 @@ const PARTS: PartInfo[] = [
   { key: 'tail', label: 'Хвост', unset: 'как голова', reset: 'Без перехода' },
   { key: 'shark2', label: 'Цвет', unset: 'как у первой', reset: 'Как у первой' },
   { key: 'tail2', label: 'Хвост', unset: 'как у первой', reset: 'Как у первой' },
+  { key: 'drops', label: 'Капли', unset: 'как свет', reset: 'Как свет' },
+  { key: 'rings', label: 'Кольца', unset: 'как капли', reset: 'Как капли' },
 ]
+// the rain's colours, which, like the rain, stay as set when a template or a
+// ready-made preset is picked
+const rainColours = (c: Colors): Colors => ({
+  ...(c.drops !== undefined ? { drops: c.drops } : {}),
+  ...(c.rings !== undefined ? { rings: c.rings } : {}),
+})
 const partOf = (key: Part) => PARTS.find(p => p.key === key)!
 
 const hex2 = (v: number) =>
@@ -250,8 +265,12 @@ const colorsOf = (v: unknown, mode: 'dark' | 'light', knobs: unknown): Colors =>
 
     if (hex !== undefined) {
       out[key] = hex
-    } else if (key !== 'shark2' && key !== 'tail2' && isLegacy(key, c)) {
-      legacy[key] = c
+    } else {
+      const old = OLD_PARTS.find(p => p === key)
+
+      if (old !== undefined && isLegacy(old, c)) {
+        legacy[old] = c
+      }
     }
   }
   // a picked shark colour kept before its lightness was a knob drew at the
@@ -271,6 +290,8 @@ const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string
     tail: look.colors.shark,
     shark2: look.colors.shark,
     tail2: look.colors.shark,
+    drops: look.colors.light,
+    rings: look.colors.light,
   }
 
   for (const { key } of PARTS) {
@@ -288,6 +309,12 @@ const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string
   }
   if (s.colors.tail2 === undefined) {
     out.tail2 = s.colors.shark2 === undefined ? out.tail : out.shark2
+  }
+  if (s.colors.drops === undefined) {
+    out.drops = out.light
+  }
+  if (s.colors.rings === undefined) {
+    out.rings = out.drops
   }
   return out
 }
@@ -311,10 +338,24 @@ const SWATCH_ROW = 21
 const SWATCH_SIZE = 6
 // each part's entry; 5 and 6 are the sharks' knobs: their shading and
 // brightness, and their rim, sheen and whether the second has its own colours
-const SLOTS: Record<Part, number> = { page: 0, glyph: 1, shark: 2, tail: 3, light: 4, shark2: 7, tail2: 8 }
+// 11 and 12 are the rain's: how many drops, their lean and streaks' length;
+// their rings' reach and time, and how much they stir the water
+const SLOTS: Record<Part, number> = {
+  page: 0,
+  glyph: 1,
+  shark: 2,
+  tail: 3,
+  light: 4,
+  shark2: 7,
+  tail2: 8,
+  drops: 9,
+  rings: 10,
+}
 const SLOT_SHADING = 5
 const SLOT_RIM = 6
-const ENTRIES = 9
+const SLOT_RAIN = 11
+const SLOT_RING = 12
+const ENTRIES = 13
 const slotOfPart = (part: Part) => SLOTS[part]
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
 // entry `slot` as three numbers 0 to 1, as its swatch holds it
@@ -324,6 +365,12 @@ const liveOf = (s: DriftSettings, slot: number): number[] => {
 
   if (part !== undefined) {
     return rgbOf(paintOf(s)[part.key])
+  }
+  if (slot === SLOT_RAIN) {
+    return [(k.rainDensity - 4) / 26, (k.rainLean + 1) / 2, k.rainLength / 6]
+  }
+  if (slot === SLOT_RING) {
+    return [k.ringSize / 120, (k.ringTime - 0.15) / 0.65, k.rainStir]
   }
   return slot === SLOT_SHADING
     ? [k.tailFrom, k.tailTo, k.glow / 2]
@@ -473,7 +520,16 @@ const SPLASH = dial('splash', 'Всплеск от клика', 0, 2, 0.1)
 const PACE = dial('pace', 'Скорость смены символов', 0, 3, 0.25)
 const GLINT = dial('glint', 'Радужный блик', 0, 1, 0.05)
 const LIGHT = dial('light', 'Сила света', 0, 2, 0.1)
-const DIALS = [SWIM, GLOW, RIM, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT]
+const DENSITY = dial('rainDensity', 'Густота, капель в секунду', 4, 30, 1)
+const LEAN = dial('rainLean', 'Наклон', -1, 1, 0.1)
+const LENGTH = dial('rainLength', 'Длина струй, 0 — только капли', 0, 6, 1)
+const RING_SIZE = dial('ringSize', 'Размер колец, 0 — без колец', 0, 120, 2)
+const RING_TIME = dial('ringTime', 'Сколько живёт кольцо', 0.15, 0.8, 0.05)
+const STIR = dial('rainStir', 'Волны по воде от капель', 0, 1, 0.05)
+const DIALS = [
+  SWIM, GLOW, RIM, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT,
+  DENSITY, LEAN, LENGTH, RING_SIZE, RING_TIME, STIR,
+]
 const KEYS = Object.keys(BASE) as (keyof Knobs)[]
 
 const START: DriftSettings = {
@@ -502,7 +558,7 @@ const packed = (s: DriftSettings, slot: number) => {
   const [liveR = 0, liveG = 0, liveB = 0] = liveOf(s, slot)
   return {
   form: ((k.mode % 3) * 13 + tenths(k.pace * 4, 12)) * 26 + tenths(k.swim * 10, 25),
-  tone: (Math.min(3, Math.max(0, Math.round(k.rain))) * 11 + tenths(k.shade * 10, 10)) * 16 + slot,
+  tone: ((k.rain >= 0.5 ? (k.rainSplash >= 0.5 ? 2 : 1) : 0) * 11 + tenths(k.shade * 10, 10)) * 16 + slot,
   // the on/off switches ride on the top of waves and shape (see drift.ts)
   waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
@@ -524,6 +580,11 @@ const knobsOf = (look: Look, v: unknown): Knobs => {
       out[key] = n
     }
   }
+  // 0.9.0 and 0.9.1 kept how thick the rain was as rain itself, 1 to 3
+  if (typeof kept.rainDensity !== 'number' && typeof kept.rain === 'number' && kept.rain >= 0.5) {
+    out.rainDensity = [12, 20, 30][Math.min(2, Math.max(0, Math.round(kept.rain) - 1))] ?? 20
+  }
+  out.rain = out.rain >= 0.5 ? 1 : 0
   return out
 }
 
@@ -588,18 +649,30 @@ const aimKnob = async ($: Parameters<typeof update>[0], key: keyof Knobs) => {
     await aim($, SLOT_SHADING)
   } else if (key === 'rim' || key === 'sheen' || key === 'pair') {
     await aim($, SLOT_RIM)
+  } else if (key === 'rainDensity' || key === 'rainLean' || key === 'rainLength') {
+    await aim($, SLOT_RAIN)
+  } else if (key === 'ringSize' || key === 'ringTime' || key === 'rainStir') {
+    await aim($, SLOT_RING)
   }
 }
 
 // The knobs that are a way of seeing the sea rather than part of a look: how
 // many sharks, glyphs or blocks, and which small life rises or sways.
 // A template or a ready-made preset keeps them as they are set.
-const prefs = (k: Knobs): Pick<Knobs, 'mode' | 'style' | 'bubbles' | 'kelp' | 'rain'> => ({
+const RAIN_KEYS = ['rain', 'rainDensity', 'rainLean', 'rainLength', 'rainSplash', 'ringSize', 'ringTime', 'rainStir'] as const
+const prefs = (k: Knobs): Pick<Knobs, 'mode' | 'style' | 'bubbles' | 'kelp' | (typeof RAIN_KEYS)[number]> => ({
   mode: k.mode,
   style: k.style,
   bubbles: k.bubbles,
   kelp: k.kelp,
   rain: k.rain,
+  rainDensity: k.rainDensity,
+  rainLean: k.rainLean,
+  rainLength: k.rainLength,
+  rainSplash: k.rainSplash,
+  ringSize: k.ringSize,
+  ringTime: k.ringTime,
+  rainStir: k.rainStir,
 })
 
 // What the settings stand on: the preset in use, or the template. A template
@@ -613,10 +686,10 @@ const sourceOf = (s: DriftSettings) => {
   const ready = READY.find(p => p.name === s.ready)
 
   if (ready !== undefined) {
-    return { look: ready.look, knobs: { ...ready.knobs, ...prefs(s.knobs) }, colors: ready.colors }
+    return { look: ready.look, knobs: { ...ready.knobs, ...prefs(s.knobs) }, colors: { ...ready.colors, ...rainColours(s.colors) } }
   }
   const look = lookOf(s.look)
-  return { look: look.id, knobs: { ...look.knobs, ...prefs(s.knobs) }, colors: {} }
+  return { look: look.id, knobs: { ...look.knobs, ...prefs(s.knobs) }, colors: rainColours(s.colors) }
 }
 
 // whether the settings differ from what they stand on
@@ -984,7 +1057,7 @@ export const register: Register = on => {
               ...old,
               look: r.look,
               knobs: { ...r.knobs, ...prefs(old.knobs) },
-              colors: r.colors,
+              colors: { ...r.colors, ...rainColours(old.colors) },
               preset: '',
               ready: r.name,
               naming: '',
@@ -1002,7 +1075,7 @@ export const register: Register = on => {
           ...old,
           look: t.id,
           knobs: { ...t.knobs, ...prefs(old.knobs) },
-          colors: {},
+          colors: rainColours(old.colors),
           preset: '',
           ready: '',
           naming: '',
@@ -1192,6 +1265,30 @@ export const register: Register = on => {
         </Box>
       )
 
+    // the rain's kind, from its lean and its streaks' length
+    const rainKind =
+      now.knobs.rainLength < 0.5
+        ? 'drops'
+        : Math.abs(now.knobs.rainLean - 1) < 0.05
+          ? 'right'
+          : Math.abs(now.knobs.rainLean + 1) < 0.05
+            ? 'left'
+            : Math.abs(now.knobs.rainLean) < 0.05
+              ? 'straight'
+              : 'own'
+    const pickRainKind = (kind: string) => {
+      const length = now.knobs.rainLength < 0.5 ? 3 : now.knobs.rainLength
+      return kind === 'drops'
+        ? change({ rainLength: 0 })
+        : kind === 'right'
+          ? change({ rainLean: 1, rainLength: length })
+          : kind === 'left'
+            ? change({ rainLean: -1, rainLength: length })
+            : kind === 'straight'
+              ? change({ rainLean: 0, rainLength: length })
+              : undefined
+    }
+
     const section = (title: string) => (
       <Text key={`h-${title}`} bold>
         {title}
@@ -1357,15 +1454,58 @@ export const register: Register = on => {
         <Select
           key="rain"
           label="По бокам от текста: "
-          value={String(Math.round(now.knobs.rain))}
+          value={String(now.knobs.rain >= 0.5 ? 1 : 0)}
           options={[
             { value: '0', label: 'нет' },
-            { value: '1', label: 'редкий' },
-            { value: '2', label: 'средний' },
-            { value: '3', label: 'густой' },
+            { value: '1', label: 'идёт' },
           ]}
           onSelect={v => void change({ rain: Number(v) })}
         />
+        {now.knobs.rain >= 0.5 && (
+          <Box key="rain-box" flexDirection="column" gap={1}>
+            <Select
+              key="rain-kind"
+              label="Вид: "
+              value={rainKind}
+              options={[
+                { value: 'right', label: 'косой /' },
+                { value: 'straight', label: 'прямой |' },
+                { value: 'left', label: 'косой \\' },
+                { value: 'drops', label: 'только капли' },
+                ...(rainKind === 'own' ? [{ value: 'own', label: 'свой наклон' }] : []),
+              ]}
+              onSelect={v => void pickRainKind(v)}
+            />
+            {slider(DENSITY)}
+            {colorRow(partOf('drops'))}
+            <Text key="rain-hits">От капель</Text>
+            <Select
+              key="rain-splash"
+              label="Брызги: "
+              value={String(now.knobs.rainSplash >= 0.5 ? 1 : 0)}
+              options={[
+                { value: '1', label: 'есть' },
+                { value: '0', label: 'нет' },
+              ]}
+              onSelect={v => void change({ rainSplash: Number(v) })}
+            />
+            {slider(RING_SIZE)}
+            {slider(RING_TIME)}
+            {colorRow(partOf('rings'))}
+            <Button
+              key="rain-more"
+              label={shownNow.rainMore === true ? 'Ещё ▾' : 'Ещё ▸'}
+              onPress={() => void unfold({ rainMore: shownNow.rainMore !== true })}
+            />
+            {shownNow.rainMore === true && (
+              <Box key="rain-more-box" flexDirection="column" gap={1}>
+                {slider(LEAN)}
+                {slider(LENGTH)}
+                {slider(STIR)}
+              </Box>
+            )}
+          </Box>
+        )}
 
         {section('Символы')}
         <Select
