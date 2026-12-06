@@ -249,6 +249,8 @@ const GY = 9
 // than the big shark's body needs (11 chords of 52 * S).
 const TRAIL = 40
 const GAP = 40
+// Page units a shark swims for a bend in its path to ease out by e.
+const RELAX = 650
 // Seconds for the map to cool by e, and how wide a shark marks it.
 const FORGET = 150
 const MARK = 380
@@ -427,6 +429,10 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
 // The path each shark has swum: x is the point, newest first, y the shark.
 // Each time a shark passes another GAP units the points move down one and
 // the first takes where it is now. On a new start it is a straight line.
+// As the shark swims on, each point but the first drifts toward the line
+// through the two ahead of it, so a bend left by a sharp turn eases out:
+// the older the point, the more, so the tail straightens before the body
+// has swum the whole arc.
 const wake: Buffer = buffer({ size: [TRAIL, 2], float: 32, filter: 'nearest' }, p => {
   const k = p.cell.x
   const s = p.cell.y
@@ -438,9 +444,18 @@ const wake: Buffer = buffer({ size: [TRAIL, 2], float: 32, filter: 'nearest' }, 
   const head = vec4(f0.x, f0.y, 0, 1)
   const prev = vec4(mix(wake.at(vec2(k - 1, s)), head, 1 - step(0.5, k)))
   const kept = vec4(mix(wake.at(vec2(k, s)), prev, moved))
+  // the line through the two points ahead (the head ahead of the first two)
+  const before = vec4(mix(wake.at(vec2(k - 2, s)), head, 1 - step(1.5, k)))
+  const run = vec2(vec2(prev.x, prev.y) - vec2(before.x, before.y))
+  const straight = vec2(vec2(prev.x, prev.y) + (run / max(length(run), 0.001)) * GAP)
+  // how far the shark swam this frame decides how far the points drift; none
+  // on a frame the points move down, when their neighbours change places
+  const ease = (1 - exp(-max(f0.w - f1.w, 0) / RELAX)) * step(0.5, k) * (1 - moved)
+  const drift = vec2(mix(vec2(kept.x, kept.y), straight, ease))
+  const eased = vec4(drift.x, drift.y, 0, 1)
   const dir = vec2(cos(f0.z), sin(f0.z))
   const line = vec2(vec2(f0.x, f0.y) - dir * (k * GAP + f0.w - nb * GAP))
-  return vec4(mix(kept, vec4(line.x, line.y, 0, 1), f2.z))
+  return vec4(mix(eased, vec4(line.x, line.y, 0, 1), f2.z))
 })
 
 // The point of shark sk's path s page units behind its neck. f is its row 0.
@@ -563,11 +578,22 @@ const clock: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
   return vec4(was + min(dt, 0.1) * knobSwim(), 0, 0, 1)
 })
 
+// Seconds since the shader started or the window last changed size. While
+// the app lays out a new session, the Svg's picture lags the window and the
+// glyphs read from the wrong place (whole rows of the atlas in stripes), so
+// the field fades in only once that has settled. x: the seconds, yz: the size.
+const settle: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
+  const was = settle.at(vec2(0, 0))
+  const changed = step(0.5, abs(size.x - was.y) + abs(size.y - was.z))
+  return vec4((was.x + min(dt, 0.1)) * (1 - changed), size.x, size.y, 1)
+})
+
 export default shader({
   fps: 30,
   passes: [
     wave,
     clock,
+    settle,
     seen,
     fish,
     wake,
@@ -743,7 +769,10 @@ export default shader({
       const sharkInk = vec3(sharkTint * mix(vec3(1.0), tone * 1.6, 0.5))
       const inkCol = vec3(mix(glyphInk, sharkInk, body))
       const lightOut = vec3(mix(calmPaper, inkCol, strength))
-      return vec4(vec3(mix(dark, lightOut, light)), 1)
+      // the bare page until the window has settled, then the field fades in
+      const settled = smoothstep(1.0, 2.2, settle.at(vec2(0, 0)).x)
+      const bare = vec3(mix(page, calmPaper, light))
+      return vec4(vec3(mix(bare, mix(dark, lightOut, light), settled)), 1)
     }),
   ],
 })
