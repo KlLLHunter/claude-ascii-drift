@@ -3,7 +3,7 @@ import type { CoreEngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 import { ATLAS } from './atlas'
-import type { Knobs, DriftSettings, Preset, Part, Colors, Scope } from '../types'
+import type { Knobs, DriftSettings, Preset, Part, Colors, Scope, PaneView } from '../types'
 
 // The templates: the app's colours, the shader's palette (a row of drift.ts's
 // PALETTES, for how it lights and inks), the colours of each part and the
@@ -31,7 +31,10 @@ const BASE: Knobs = {
   light: 0.7,
   outline: 0.3,
   sheen: 0.6,
-  sharkLight: 0,
+  tailFrom: 0.1,
+  tailTo: 0.9,
+  glow: 1,
+  rim: 1,
   style: 0,
   bubbles: 0,
   kelp: 0,
@@ -146,17 +149,174 @@ const THEMES = new Map(
 const FIRST: Look = LOOKS[0]!
 const lookOf = (id: string): Look => LOOKS.find(look => look.id === id) ?? FIRST
 
+// ---- colours ----
+
+// unset: what the label says while the part keeps its template's colour, and
+// what its button says to go back to that
+type PartInfo = { key: Part; label: string; unset: string; reset: string }
+const PARTS: PartInfo[] = [
+  { key: 'page', label: 'Фон', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
+  { key: 'glyph', label: 'Символы', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
+  { key: 'light', label: 'Свет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
+  { key: 'shark', label: 'Цвет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
+  { key: 'tail', label: 'Хвост', unset: 'как голова', reset: 'Без перехода' },
+]
+const partOf = (key: Part) => PARTS.find(p => p.key === key)!
+
+const hex2 = (v: number) =>
+  Math.round(Math.min(1, Math.max(0, v)) * 255)
+    .toString(16)
+    .padStart(2, '0')
+
+// a colour from hue, saturation and lightness, each 0 to 1
+const hsl = (h: number, s: number, l: number) => {
+  const a = s * Math.min(l, 1 - l)
+  const f = (n: number) => {
+    const k = (((n + h * 12) % 12) + 12) % 12
+    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))
+  }
+  return `#${hex2(f(0))}${hex2(f(8))}${hex2(f(4))}`
+}
+
+// HOW COLOURS WERE KEPT BEFORE 0.7.1: a number per part, hue i of 28 round
+// the wheel (1 to 28) or grey (29); the page had 8 hues and grey at 9. Each
+// part drew it at its own saturation and lightness, by the template's mode,
+// and a picked shark colour at the lightness knob `sharkLight` (the tail at
+// that up to 0.6). Kept settings and presets with such numbers are turned
+// into the very colours they drew.
+type Legacy = Partial<Record<Part, number>>
+const STRIP: Record<'dark' | 'light', Record<Part, [number, number]>> = {
+  dark: { page: [0.35, 0.06], glyph: [0.3, 0.45], shark: [0.55, 0.7], tail: [0.8, 0.6], light: [0.85, 0.83] },
+  light: { page: [0.3, 0.93], glyph: [0.3, 0.32], shark: [0.45, 0.24], tail: [0.6, 0.3], light: [0.55, 0.26] },
+}
+const huesOf = (part: Part) => (part === 'page' ? 8 : 28)
+const isLegacy = (part: Part, c: unknown): c is number =>
+  typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= huesOf(part) + 1
+const legacyColour = (mode: 'dark' | 'light', part: Part, i: number, l?: number) => {
+  const [sat, light] = STRIP[mode][part]
+  const hues = huesOf(part)
+  return i > hues ? hsl(0, 0, l ?? light) : hsl((i - 1) / hues, sat, l ?? light)
+}
+const legacyOf = (mode: 'dark' | 'light', c: Legacy, sharkLight: number): Colors => {
+  const lift = c.shark !== undefined && sharkLight >= 0.05 ? sharkLight : undefined
+  const out: Colors = {}
+
+  for (const { key } of PARTS) {
+    const i = c[key]
+
+    if (i !== undefined) {
+      const l = key === 'shark' ? lift : key === 'tail' && lift !== undefined ? Math.min(lift, 0.6) : undefined
+      out[key] = legacyColour(mode, key, i, l)
+    }
+  }
+  return out
+}
+
+// a colour as typed or kept: #rgb or #rrggbb, with or without the #, as
+// #rrggbb; undefined for anything else
+const hexOf = (v: unknown) => {
+  if (typeof v !== 'string') {
+    return undefined
+  }
+  const t = v.trim().replace(/^#/, '').toLowerCase()
+
+  if (/^[0-9a-f]{6}$/.test(t)) {
+    return `#${t}`
+  }
+  if (/^[0-9a-f]{3}$/.test(t)) {
+    return `#${[...t].map(x => x + x).join('')}`
+  }
+  return undefined
+}
+
+// colours as kept by any version: #rrggbb, or an older version's numbers,
+// drawn in the template's mode with the old lightness knob
+const colorsOf = (v: unknown, mode: 'dark' | 'light', knobs: unknown): Colors => {
+  const kept = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
+  const raw = (typeof knobs === 'object' && knobs !== null ? knobs : {}) as Record<string, unknown>
+  const light = typeof raw.sharkLight === 'number' ? raw.sharkLight : 0
+  const legacy: Legacy = {}
+  const out: Colors = {}
+
+  for (const { key } of PARTS) {
+    const c = kept[key]
+    const hex = hexOf(c)
+
+    if (hex !== undefined) {
+      out[key] = hex
+    } else if (isLegacy(key, c)) {
+      legacy[key] = c
+    }
+  }
+  // a picked shark colour kept before its lightness was a knob drew at the
+  // template's own lightness
+  const old = legacyOf(mode, legacy, legacy.shark !== undefined && light < 0.05 ? Math.round(STRIP[mode].shark[1] * 10) / 10 : light)
+  return { ...old, ...out }
+}
+
+// each part's colour as drawn: picked, or the template's; the tail, unpicked,
+// is the sharks' colour, so they do not shade
+const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string> => {
+  const look = lookOf(s.look)
+  const out: Record<Part, string> = { ...look.colors, tail: look.colors.shark }
+
+  for (const { key } of PARTS) {
+    const hex = s.colors[key]
+
+    if (hex !== undefined) {
+      out[key] = hex
+    }
+  }
+  if (s.colors.tail === undefined) {
+    out.tail = out.shark
+  }
+  return out
+}
+
+// The shader reads each part's colour from a swatch: a cell of the atlas
+// painted over in that colour, at row SWATCH_ROW and its mirror (see
+// tools/gen_atlas.py), from column SWATCH_COL on, in SWATCHES' order, then two
+// cells of the sharks' knobs, each a number 0 to 1 in a channel. drift.ts
+// reads the same cells and keeps the field's glyphs off them. Unlike `values`,
+// a swatch changes at once, with no easing through the numbers between.
+const SWATCH_COL = 92
+const SWATCH_ROW = 21
+const SWATCHES: Part[] = ['page', 'glyph', 'shark', 'tail', 'light']
+const swatchesOf = (s: DriftSettings) => {
+  const paint = paintOf(s)
+  const k = s.knobs
+  const fills = [
+    ...SWATCHES.map(part => paint[part]),
+    `#${hex2(k.tailFrom)}${hex2(k.tailTo)}${hex2(k.glow / 2)}`,
+    `#${hex2(k.rim / 2)}0000`,
+  ]
+  return fills
+    .flatMap((fill, i) =>
+      [SWATCH_ROW, 59 - SWATCH_ROW].map(
+        r => `<rect x="${((SWATCH_COL + i) * 16.2).toFixed(1)}" y="${r * 30}" width="16.2" height="30" fill="${fill}"/>`,
+      ),
+    )
+    .join('')
+}
+
 // Ready-made presets: a template with its knobs and colours turned. They are
 // picked like a template and keep the sharks and water as set; a change to one
-// is saved as a new preset of the person's own. Colour numbers as in Colors:
-// 1 to 28 round the wheel from red (5 gold, 11 green, 15 cyan, 17 sky,
+// is saved as a new preset of the person's own. Colour numbers as kept before
+// 0.7.1 (see Legacy): 1 to 28 round the wheel from red (5 gold, 11 green, 15 cyan, 17 sky,
 // 20 indigo, 22 violet, 26 pink), 29 grey; the page has 8 (1 red, 5 cyan,
 // 6 blue, 7 violet, 8 pink) and 9 grey.
-const readyOf = (name: string, look: string, knobs: Partial<Knobs>, colors: Colors): Preset => ({
+// (sharkLight: the lightness a picked shark colour had before colours were
+// picked as RGB; it goes into the colour)
+const readyOf = (
+  name: string,
+  look: string,
+  { sharkLight, ...knobs }: Partial<Knobs> & { sharkLight?: number },
+  colors: Legacy,
+): Preset => ({
   name,
   look,
   knobs: { ...lookOf(look).knobs, ...knobs },
-  colors,
+  colors: legacyOf(lookOf(look).mode, colors, sharkLight ?? 0),
 })
 // The outline and the light stay at the base's (0.3 and 0.7): wider, they
 // muddy the field round the sharks.
@@ -212,124 +372,6 @@ const READY: Preset[] = [
   ),
 ]
 
-// ---- colours ----
-
-// unset: what the label says while the part keeps its template's colour, and
-// what its button says to go back to that
-type PartInfo = { key: Part; label: string; unset: string; reset: string }
-const PARTS: PartInfo[] = [
-  { key: 'page', label: 'Фон', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'glyph', label: 'Символы', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'light', label: 'Свет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'shark', label: 'Цвет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
-  { key: 'tail', label: 'Переход к хвосту', unset: 'нет', reset: 'Без перехода' },
-]
-const partOf = (key: Part) => PARTS.find(p => p.key === key)!
-
-// The colours a part can take besides its template's: hue i of 28 round the
-// wheel (1 to 28) or grey (29), at the part's saturation and lightness below.
-// drift.ts's `tint` makes the same colour from the same numbers.
-const HUES = 28
-const GREY = 29
-// the page has fewer: its colours are so dark that only a few hues tell apart
-const PAGE_HUES = 8
-const huesOf = (part: Part) => (part === 'page' ? PAGE_HUES : HUES)
-
-// how saturated and how light each part's colours are, by the template's mode
-const STRIP: Record<'dark' | 'light', Record<Part, [number, number]>> = {
-  dark: { page: [0.35, 0.06], glyph: [0.3, 0.45], shark: [0.55, 0.7], tail: [0.8, 0.6], light: [0.85, 0.83] },
-  light: { page: [0.3, 0.93], glyph: [0.3, 0.32], shark: [0.45, 0.24], tail: [0.6, 0.3], light: [0.55, 0.26] },
-}
-
-const hex2 = (v: number) =>
-  Math.round(Math.min(1, Math.max(0, v)) * 255)
-    .toString(16)
-    .padStart(2, '0')
-
-// a colour from hue, saturation and lightness, each 0 to 1
-const hsl = (h: number, s: number, l: number) => {
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => {
-    const k = (((n + h * 12) % 12) + 12) % 12
-    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))
-  }
-  return `#${hex2(f(0))}${hex2(f(8))}${hex2(f(4))}`
-}
-
-// colour i of a part, as drift.ts draws it; at lightness l when given
-const colourOf = (mode: 'dark' | 'light', part: Part, i: number, l?: number) => {
-  const [sat, light] = STRIP[mode][part]
-  const hues = huesOf(part)
-  return i > hues ? hsl(0, 0, l ?? light) : hsl((i - 1) / hues, sat, l ?? light)
-}
-
-// The page's colours are too close to the pane's own to see, so the picker
-// shows them lifted toward the middle; the hue is what tells them apart.
-const SHOWN_PAGE = { dark: 0.3, light: 0.72 }
-const shownOf = (mode: 'dark' | 'light', part: Part, i: number) =>
-  colourOf(mode, part, i, part === 'page' ? SHOWN_PAGE[mode] : undefined)
-
-const colorsOf = (v: unknown): Colors => {
-  const kept = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
-  const out: Colors = {}
-
-  for (const { key } of PARTS) {
-    const c = kept[key]
-
-    if (typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= huesOf(key) + 1) {
-      out[key] = c
-    }
-  }
-  return out
-}
-
-// each part's colour as drawn: picked, or the template's
-const paintOf = (s: DriftSettings): Record<Part, string> => {
-  const look = lookOf(s.look)
-  const out: Record<Part, string> = { ...look.colors, tail: look.colors.shark }
-
-  for (const { key } of PARTS) {
-    const i = s.colors[key]
-
-    if (i !== undefined) {
-      out[key] = colourOf(look.mode, key, i)
-    }
-  }
-  return out
-}
-
-// Each part's colour exactly as the shader draws it: as paintOf, with a picked
-// shark colour at its lightness knob and the tail at that lightness up to 0.6.
-const drawnOf = (s: DriftSettings): Record<Part, string> => {
-  const look = lookOf(s.look)
-  const out = paintOf(s)
-  const lift = s.knobs.sharkLight
-  const shark = s.colors.shark
-  const tail = s.colors.tail
-
-  if (shark !== undefined) {
-    out.shark = colourOf(look.mode, 'shark', shark, lift >= 0.05 ? lift : undefined)
-  }
-  out.tail = tail === undefined ? out.shark : colourOf(look.mode, 'tail', tail, shark !== undefined && lift >= 0.05 ? Math.min(lift, 0.6) : undefined)
-  return out
-}
-
-// The shader reads each part's colour from a swatch: a cell of the atlas
-// painted over in that colour, at row SWATCH_ROW and its mirror (see
-// tools/gen_atlas.py), from column SWATCH_COL on, in SWATCHES' order. drift.ts
-// reads the same cells and keeps the field's glyphs off them.
-const SWATCH_COL = 92
-const SWATCH_ROW = 21
-const SWATCHES: Part[] = ['page', 'glyph', 'shark', 'tail', 'light']
-const swatchesOf = (colours: string[]) =>
-  colours
-    .flatMap((fill, i) =>
-      [SWATCH_ROW, 59 - SWATCH_ROW].map(
-        r => `<rect x="${((SWATCH_COL + i) * 16.2).toFixed(1)}" y="${r * 30}" width="16.2" height="30" fill="${fill}"/>`,
-      ),
-    )
-    .join('')
-
 // A colour a shade off the page's: lighter on a dark page, darker on a light
 // one. The atlas draws its glyphs in it, so drawn alone it is all but the bare
 // page; the shader measures the two apart (see tools/gen_atlas.py).
@@ -372,7 +414,8 @@ const dial = (key: keyof Knobs, label: string, low: number, high: number, step: 
   step,
 })
 const SWIM = dial('swim', 'Скорость', 0, 2.5, 0.1)
-const SHARK_LIGHT = dial('sharkLight', 'Светлота', 0.1, 1, 0.1)
+const GLOW = dial('glow', 'Яркость', 0.5, 1.5, 0.05)
+const RIM = dial('rim', 'Светлый край', 0, 2, 0.1)
 const SHEEN = dial('sheen', 'Переливы', 0, 1, 0.1)
 const BRIGHT = dial('bright', 'Яркость', 0.5, 1.5, 0.05)
 const SHADE = dial('shade', 'Приглушение под текстом', 0, 1, 0.1)
@@ -382,7 +425,7 @@ const SPLASH = dial('splash', 'Всплеск от клика', 0, 2, 0.1)
 const PACE = dial('pace', 'Скорость смены символов', 0, 3, 0.25)
 const GLINT = dial('glint', 'Радужный блик', 0, 1, 0.05)
 const LIGHT = dial('light', 'Сила света', 0, 2, 0.1)
-const DIALS = [SWIM, SHARK_LIGHT, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT]
+const DIALS = [SWIM, GLOW, RIM, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT]
 const KEYS = Object.keys(BASE) as (keyof Knobs)[]
 
 const START: DriftSettings = {
@@ -397,26 +440,25 @@ const START: DriftSettings = {
 }
 const settings = atom({ plugin: 'ascii-drift', key: 'settings' } as const, START)
 
-// how wide a slider or a colour picker is, in columns
+// how wide a slider is, in columns, and a colour picker
 const COLUMNS = 24
+const PICKER_COLUMNS = 28
 
-// The knobs and colours as drift.ts's `values` takes them: a shader takes 8
-// numbers, so most hold two (see drift.ts).
+// The knobs as drift.ts's `values` takes them: a shader takes 8 numbers, so
+// most hold two (see drift.ts). The colours and the sharks' newer knobs go in
+// the atlas instead (see swatchesOf); the parts of `values` that held them
+// before are 0.
 const tenths = (v: number, top: number) => Math.min(top, Math.max(0, Math.round(v)))
-const packed = (k: Knobs, c: Colors) => ({
-  form: (k.mode * 10 + (c.page ?? 0)) * 13 + tenths(k.pace * 4, 12),
+const packed = (k: Knobs) => ({
+  form: k.mode * 10 * 13 + tenths(k.pace * 4, 12),
   tone: (k.palette * 11 + tenths(k.shade * 10, 10)) * 11 + tenths(k.sheen * 10, 10),
   // the on/off switches ride on the top of waves and shape (see drift.ts)
   waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
   shape: (k.kelp >= 0.5 ? 441 : 0) + tenths((k.bright - 0.5) * 20, 20) * 21 + tenths(k.outline * 10, 20),
-  // the lightness only counts for a picked colour
-  body:
-    (k.style >= 0.5 ? 286 : 0) +
-    (c.shark === undefined ? 0 : tenths(k.sharkLight * 10, 10)) * 26 +
-    tenths(k.swim * 10, 25),
-  tintA: (c.glyph ?? 0) * 32 + (c.light ?? 0),
-  tintB: (c.shark ?? 0) * 32 + (c.tail ?? 0),
+  body: (k.style >= 0.5 ? 286 : 0) + tenths(k.swim * 10, 25),
+  tintA: 0,
+  tintB: 0,
 })
 
 const knobsOf = (look: Look, v: unknown): Knobs => {
@@ -437,7 +479,7 @@ const knobsOf = (look: Look, v: unknown): Knobs => {
 const presetsOf = (v: unknown): Preset[] =>
   (Array.isArray(v) ? v : []).flatMap(p =>
     typeof p?.name === 'string' && typeof p?.look === 'string'
-      ? [{ name: p.name, look: lookOf(p.look).id, knobs: knobsOf(lookOf(p.look), p.knobs), colors: colorsOf(p.colors) }]
+      ? [{ name: p.name, look: lookOf(p.look).id, knobs: knobsOf(lookOf(p.look), p.knobs), colors: colorsOf(p.colors, lookOf(p.look).mode, p.knobs) }]
       : [],
   )
 
@@ -450,12 +492,7 @@ const whole = (v: unknown): DriftSettings => {
   const preset = typeof kept.preset === 'string' && presets.some(p => p.name === kept.preset) ? kept.preset : ''
   const naming = kept.naming === 'new' || kept.naming === 'rename' || kept.naming === 'delete' ? kept.naming : ''
   const knobs = knobsOf(look, kept.knobs)
-  const colors = colorsOf(kept.colors)
-  // a picked shark colour kept before its lightness was a knob starts at the
-  // template's own lightness, not at black
-  if (colors.shark !== undefined && knobs.sharkLight < 0.05) {
-    knobs.sharkLight = Math.round(STRIP[look.mode].shark[1] * 10) / 10
-  }
+  const colors = colorsOf(kept.colors, look.mode, kept.knobs)
   return {
     look: look.id,
     knobs,
@@ -529,6 +566,8 @@ const clampTo = (d: Dial, v: number) =>
 type Api = Pick<CoreEngineInterface, 'state' | 'store' | 'session' | 'theme'>
 
 const scope = atom({ plugin: 'ascii-drift', key: 'scope' } as const, 'shared' as Scope)
+// what the pane has unfolded, in this session alone and never kept
+const view = atom({ plugin: 'ascii-drift', key: 'view' } as const, { open: '', sharkMore: false } as PaneView)
 
 // the part of the settings a session can keep as its own
 type Own = Pick<DriftSettings, 'look' | 'knobs' | 'colors' | 'preset' | 'ready'> & { at: number }
@@ -698,17 +737,16 @@ export const register: Register = on => {
     // the atlas's glyphs in the page colour (see tools/gen_atlas.py), so it
     // shows as the bare page while the shader loads
     const page = paintOf(now).page
-    const drawn = drawnOf(now)
     const source = (await read($, scene))
       .split('#010203')
       .join(page)
       .split('#040506')
       .join(shadeOff(page))
-      .replace('</svg>', `${swatchesOf(SWATCHES.map(part => drawn[part]))}</svg>`)
+      .replace('</svg>', `${swatchesOf(now)}</svg>`)
 
     // The Svg is a still field of glyphs; the shader animates it on the GPU.
     return (
-      <Shader module="./drift.ts" values={packed(now.knobs, now.colors)}>
+      <Shader module="./drift.ts" values={packed(now.knobs)}>
         <Svg
           source={source}
           alt="A field of ASCII glyphs with hammerhead sharks of glyphs swimming through it"
@@ -724,33 +762,29 @@ export const register: Register = on => {
 
   // a slider moved or a colour was picked: drawn at once, kept once let go
   on('ui.message', async ($, e, next) => {
-    const data = e.data as { value?: unknown; isDone?: unknown; index?: unknown } | null
-    const part = PARTS.find(p => `color-${p.key}` === e.element)
+    const data = e.data as { value?: unknown; isDone?: unknown; hex?: unknown; from?: unknown; to?: unknown } | null
+    const part = PARTS.find(p => `picker-${p.key}` === e.element)
+    const hex = hexOf(data?.hex)
 
-    if (part !== undefined && typeof data?.index === 'number') {
-      const index = data.index
-      const now = await edit($, old => {
-        const colors: Colors = { ...old.colors }
-
-        if (Number.isInteger(index) && index >= 1 && index <= huesOf(part.key) + 1) {
-          colors[part.key] = index
-        } else {
-          delete colors[part.key]
-        }
-        // a first picked shark colour starts at the template's own lightness
-        const sharkLight =
-          part.key === 'shark' && old.knobs.sharkLight < 0.05
-            ? Math.round(STRIP[lookOf(old.look).mode].shark[1] * 10) / 10
-            : old.knobs.sharkLight
-        return { ...old, colors, knobs: { ...old.knobs, sharkLight } }
-      })
-      // kept, and the glass under the chat tinted, once the line is let go
-      if (data.isDone !== false) {
+    if (part !== undefined && hex !== undefined) {
+      const now = await edit($, old => ({ ...old, colors: { ...old.colors, [part.key]: hex } }))
+      // kept, and the glass under the chat tinted, once it is let go
+      if (data?.isDone !== false) {
         await keep($, now)
 
         if (part.key === 'page') {
           await $.theme.set(themeOf(now))
         }
+      }
+      return next(e)
+    }
+    if (e.element === 'range-tail' && typeof data?.from === 'number' && typeof data?.to === 'number') {
+      const from = Math.min(0.95, Math.max(0, data.from))
+      const to = Math.min(1, Math.max(from + 0.05, data.to))
+      const now = await edit($, old => ({ ...old, knobs: { ...old.knobs, tailFrom: round(from), tailTo: round(to) } }))
+
+      if (data.isDone === true) {
+        await keep($, now)
       }
       return next(e)
     }
@@ -775,6 +809,8 @@ export const register: Register = on => {
     const Client = 'Client' in els ? els.Client : undefined
     const now = whole(await read($, settings))
     const where = await read($, scope)
+    const shownNow = await read($, view)
+    const paint = paintOf(now)
     const id = await $.session.id()
     // how many other sessions keep a look of their own
     const others = Object.keys(ownsOf(await $.store.get('own'))).filter(k => k !== id).length
@@ -937,33 +973,84 @@ export const register: Register = on => {
         delete colors[part]
         return { ...old, colors }
       }, part === 'page')
+    // a colour typed as hex
+    const typeColour = (part: Part, text: string) => {
+      const hex = hexOf(text)
 
-    const colorRow = (part: PartInfo) => (
-      <Box key={`part-${part.key}`} flexDirection="column">
-        <Box flexDirection="row" gap={1}>
-          <Text>
-            {part.label}
-            {now.colors[part.key] === undefined && <Text dimColor> {part.unset}</Text>}
-          </Text>
-          {now.colors[part.key] !== undefined && (
-            <Button key={`own-${part.key}`} label={part.reset} onPress={() => void ownColour(part.key)} />
+      if (hex === undefined) {
+        $.ui.toast('Нужен цвет вида #1a2b3c или #abc.')
+        return
+      }
+      return apply(old => ({ ...old, colors: { ...old.colors, [part]: hex } }), part === 'page')
+    }
+    const unfold = (patch: Partial<PaneView>) => update($, view, old => ({ ...old, ...patch }))
+
+    // A part's colour: a button that folds its picker in and out, a square of
+    // the colour and its hex, and the way back to the template's; unfolded, the
+    // picker and a field to type a hex into.
+    const colorRow = (part: PartInfo) => {
+      const hex = paint[part.key]
+      const isSet = now.colors[part.key] !== undefined
+      const isOpen = shownNow.open === part.key
+      return (
+        <Box key={`part-${part.key}`} flexDirection="column" gap={1}>
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <Button
+              key={`open-${part.key}`}
+              label={`${part.label} ${isOpen ? '▾' : '▸'}`}
+              onPress={() => void unfold({ open: isOpen ? '' : part.key })}
+            />
+            <Text backgroundColor={hex}>{'    '}</Text>
+            <Text dimColor>{isSet ? hex : `${hex}, ${part.unset}`}</Text>
+            {isSet && <Button key={`own-${part.key}`} label={part.reset} onPress={() => void ownColour(part.key)} />}
+          </Box>
+          {isOpen && Client !== undefined && (
+            <Client
+              key={`picker-${part.key}`}
+              module="./picker.tsx"
+              props={{ hex, ring: look.mode === 'dark' ? '#ffffff' : '#000000' }}
+              width={PICKER_COLUMNS}
+              height={7}
+            />
+          )}
+          {isOpen && (
+            <Input
+              key={`hex-${part.key}-${hex}`}
+              label="Hex: "
+              placeholder="#1a2b3c"
+              submitLabel="применить"
+              value={hex}
+              onSubmit={text => void typeColour(part.key, text)}
+            />
           )}
         </Box>
-        {Client !== undefined && (
-          <Client
-            key={`color-${part.key}`}
-            module="./hues.tsx"
-            props={{
-              chosen: now.colors[part.key] ?? 0,
-              line: Array.from({ length: huesOf(part.key) + 1 }, (_, k) => shownOf(look.mode, part.key, k + 1)),
-              mark: look.mode === 'dark' ? '#ffffff' : '#000000',
-            }}
-            width={COLUMNS}
-            height={2}
-          />
-        )}
-      </Box>
-    )
+      )
+    }
+
+    // where the sharks shade from head to tail, drawn in their colours
+    const tailRange =
+      now.colors.tail === undefined ? undefined : (
+        <Box key="tail-range" flexDirection="column">
+          <Text>Переход: от головы к хвосту</Text>
+          {Client !== undefined ? (
+            <Client
+              key="range-tail"
+              module="./range.tsx"
+              props={{
+                from: now.knobs.tailFrom,
+                to: now.knobs.tailTo,
+                head: paint.shark,
+                tail: paint.tail,
+                knob: sliderColours.knob,
+              }}
+              width={COLUMNS}
+              height={2}
+            />
+          ) : (
+            <Text dimColor>{`${now.knobs.tailFrom.toFixed(2)} – ${now.knobs.tailTo.toFixed(2)}`}</Text>
+          )}
+        </Box>
+      )
 
     const section = (title: string) => (
       <Text key={`h-${title}`} bold>
@@ -1072,10 +1159,21 @@ export const register: Register = on => {
         />
         {slider(SWIM)}
         {colorRow(partOf('shark'))}
-        {now.colors.shark !== undefined && slider(SHARK_LIGHT)}
         {colorRow(partOf('tail'))}
-        {slider(SHEEN)}
-        {slider(OUTLINE)}
+        {tailRange}
+        <Button
+          key="shark-more"
+          label={shownNow.sharkMore ? 'Ещё ▾' : 'Ещё ▸'}
+          onPress={() => void unfold({ sharkMore: !shownNow.sharkMore })}
+        />
+        {shownNow.sharkMore && (
+          <Box key="shark-more-box" flexDirection="column" gap={1}>
+            {slider(GLOW)}
+            {slider(RIM)}
+            {slider(SHEEN)}
+            {slider(OUTLINE)}
+          </Box>
+        )}
 
         {section('Подводная жизнь (бета)')}
         <Select

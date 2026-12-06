@@ -105,11 +105,10 @@ const REF_FULL = 177
 // part, value = high * K + low. A change of the low part alone eases within
 // its band; a change of the high part sweeps the low one for a moment, so the
 // low part is always the one that shows least.
-// form: (mode * 10 + page) * 13 + pace quarters. mode: how many sharks swim
+// form: (mode * 10 + 0) * 13 + pace quarters. mode: how many sharks swim
 // (0 to 2), plus 3 when the water is glass that bends the grid and catches
-// light instead of being drawn in glyphs; page: the page's colour, 0 for the
-// palette's own, 1 to 8 a hue, 9 grey; pace (0 to 3): how fast the field's
-// glyphs change.
+// light instead of being drawn in glyphs; the 0 held the page's colour before
+// 0.7.1; pace (0 to 3): how fast the field's glyphs change.
 // tone: (palette * 11 + shade tenths) * 11 + sheen tenths. palette: which set
 // of PALETTES rows; shade (0 to 1): how calm the page is kept under the text;
 // sheen (0 to 1): how much of the prism's colours ripple over the sharks.
@@ -131,13 +130,12 @@ const REF_FULL = 177
 // with a cursor) but shows as a short pulse of brightness in shape. Each is
 // rounded to a whole step before it is split, as 881 steps over 1024 land
 // between whole numbers.
-// body: style * 286 + shark lightness tenths * 26 + swim tenths. style: 0
-// glyphs, 1 solid blocks. The lightness (1 to 10, 0
-// for the part's own) of a picked shark colour, 10 white for grey; swim (0 to
-// 2.5): how fast the sharks swim, 1 as the routes were made.
-// tintA: glyph * 32 + light, tintB: shark * 32 + tail: each part's colour, 0
-// for the palette's own, 1 to 28 a hue round the wheel, 29 grey (see tint).
-// tail: the colour the sharks shade into toward the tail, 0 for none.
+// body: style * 286 + 0 * 26 + swim tenths. style: 0 glyphs, 1 solid blocks;
+// the 0 held the sharks' lightness before 0.7.1; swim (0 to 2.5): how fast the
+// sharks swim, 1 as the routes were made.
+// tintA, tintB: 0. They held the colours before 0.7.1; the colours and the
+// sharks' newer knobs now come in the atlas (see swatch), where a change
+// shows at once instead of easing through every number between.
 const knob = values({
   form: [0, 779],
   tone: [0, 604],
@@ -157,9 +155,6 @@ function low(v: number, k: number): number {
 function knobMode(): number {
   return high(knob.form, 130)
 }
-function knobPage(): number {
-  return high(knob.form - knobMode() * 130, 13)
-}
 function knobPace(): number {
   return low(knob.form, 13) / 4
 }
@@ -172,8 +167,8 @@ function knobShade(): number {
 function knobSheen(): number {
   return low(knob.tone, 11) / 10
 }
-// body: style * 286 + sharkLight * 26 + swim; rounded first, as its range
-// is more than 285 steps
+// body: style * 286 + 0 * 26 + swim; rounded first, as its range is more
+// than 285 steps
 function bodyRest(): number {
   return floor(knob.body + 0.5) - knobStyle() * 286
 }
@@ -182,9 +177,6 @@ function knobStyle(): number {
 }
 function knobSwim(): number {
   return low(bodyRest(), 26) / 10
-}
-function knobSharkLight(): number {
-  return high(bodyRest(), 26) / 10
 }
 // waves and shape: a switch * 441 + the parts below; rounded to whole steps
 // first
@@ -223,28 +215,6 @@ function knobOutline(): number {
 }
 function knobGlint(): number {
   return low(knob.lamp, 21) / 20
-}
-
-// One channel of a hue, 0 to 1 round the wheel.
-function hueOf(x: number): number {
-  return clamp(abs(fract(x) * 6 - 3) - 1, 0, 1)
-}
-// A colour from hue, saturation and lightness, as register.tsx's hsl.
-function hsl(h: number, s: number, l: number): vec3 {
-  const c = s * (1 - abs(2 * l - 1))
-  return vec3(l + c * (hueOf(h) - 0.5), l + c * (hueOf(h + 0.66667) - 0.5), l + c * (hueOf(h + 0.33333) - 0.5))
-}
-// A part's colour: its palette's own at 0, else hue i of 28 at the part's
-// saturation and lightness, grey at 29. The saturation and lightness are
-// register.tsx's STRIP, for a dark palette and a light one.
-// `hues` is how many hues the part has before its grey (28, or 8 for the
-// page), and `lift` a lightness to use instead of the part's, when above 0.
-function tint(i: number, own: vec3, dark: vec2, pale: vec2, light: number, hues: number, lift: number): vec3 {
-  const sl = vec2(mix(dark, pale, light))
-  const grey = step(hues + 0.5, i)
-  const l = mix(sl.y, lift, step(0.05, lift))
-  const c = hsl((i - 1) / hues, sl.x * (1 - grey), l)
-  return vec3(mix(own, c, step(0.5, i)))
 }
 
 // Each palette, four rows: the page and 1 for a light one; the glyphs and how
@@ -319,7 +289,10 @@ function ink(q: vec2, local: vec2, solid: number): number {
 
 // The colours in use, as register.tsx paints them over a row of atlas cells
 // (and its mirror): 0 the page, 1 the glyphs, 2 the sharks' heads, 3 their
-// tails, 4 the light. The field's glyphs are kept off these cells.
+// tails, 4 the light; then the sharks' knobs, a number 0 to 1 in each
+// channel: 5 where the shading to the tail starts and ends along the shark
+// and half its brightness, 6 half its light rim. The field's glyphs are kept
+// off these cells.
 const SWATCH_COL = 92
 const SWATCH_ROW = 21
 const SWATCH_COUNT = 8
@@ -973,17 +946,18 @@ export default shader({
       // the palette
       const pageRow = pal(0)
       const glyphRow = pal(1)
-      const sharkRow = pal(2)
       const light = pageRow.w
+      const sharkKnobs = swatch(5)
+      const rimKnob = swatch(6).x * 2
       const base = swatch(0)
       const glyphTint = swatch(1)
       // the sharks' colour, shading into the tail's from head to tail
       const sharkHead = swatch(2)
       const sharkTail = swatch(3)
       const along = clamp((240 - su / sc) / 640, 0, 1)
-      const sharkTint = vec3(mix(sharkHead, sharkTail, smoothstep(0.1, 0.9, along)))
+      const shadeFrom = min(sharkKnobs.x, 0.95)
+      const sharkTint = vec3(mix(sharkHead, sharkTail, smoothstep(shadeFrom, max(sharkKnobs.y, shadeFrom + 0.02), along)))
       // the light's colour: the foam, the flash and the pool on the page
-      const hiRow = pal(3)
       const hiCol = swatch(4)
 
       // the page: a soft pool of light, darker at the edges and calmer under
@@ -1016,9 +990,9 @@ export default shader({
       )
       const steel = vec3(mix(sharkTint, vec3(0.6, 0.68, 0.82), light))
       const ridge = 1 - smoothstep(0, 70 * sc, abs(v)) * 0.35
-      const skin = vec3(mix(steel, sheen, knobSheen()) * ridge * 1.2)
+      const skin = vec3(mix(steel, sheen, knobSheen()) * ridge * 1.2 * sharkKnobs.z * 2)
 
-      const lit = vec3(skin * (1 + 0.45 * rim))
+      const lit = vec3(skin * (1 + 0.45 * rim * rimKnob))
       // water glyphs: the field's own colour in the troughs to foam on the crests
       const foam = clamp(level * 4 + 0.5, 0, 1)
       const foamCol = vec3(mix(hiCol, vec3(0.9, 0.9, 0.93), light))

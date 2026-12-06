@@ -15,7 +15,14 @@ export type Knobs = {
   light: number
   outline: number
   sheen: number
-  sharkLight: number
+  // where along a shark (0 the head, 1 the tail tip) its colour starts to
+  // shade into the tail's, and where it has, when a tail colour is picked
+  tailFrom: number
+  tailTo: number
+  // how bright the sharks are drawn, 1 as first drawn, and the lit rim
+  // along their edge, 1 as first drawn
+  glow: number
+  rim: number
   // 0 the cells draw glyphs, 1 solid blocks
   style: number
   // 0 or 1: the rising bubbles, the kelp on the floor
@@ -27,9 +34,10 @@ export type Knobs = {
 // and the light (foam, flash, the pool on the page).
 export type Part = 'page' | 'glyph' | 'shark' | 'tail' | 'light'
 
-// Colours picked by hand: 1 to 28 a hue round the wheel, 29 grey, at the
-// part's own saturation and lightness; a part left out takes its template's.
-export type Colors = Partial<Record<Part, number>>
+// Colours picked by hand, as #rrggbb; a part left out takes its template's
+// (the tail: no shading, the sharks' colour to the tip). Versions before 0.7.1
+// kept a hue number here instead (see register.tsx's colorsOf).
+export type Colors = Partial<Record<Part, string>>
 
 // A look saved under a name: its template, its knobs and its colours.
 export type Preset = {
@@ -58,8 +66,12 @@ export type DriftSettings = {
 // without its own shows, or its own.
 export type Scope = 'shared' | 'own'
 
+// What the settings pane has unfolded in this session: the part whose colour
+// picker is open ('' for none) and the sharks' extra knobs.
+export type PaneView = { open: Part | ''; sharkMore: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
-    'ascii-drift': { scene: SceneMarkup; settings: DriftSettings; scope: Scope }
+    'ascii-drift': { scene: SceneMarkup; settings: DriftSettings; scope: Scope; view: PaneView }
   }
 }
