@@ -1025,6 +1025,7 @@ export default shader({
       let fishHit = 0
       let fishRel = 0
       let fishGreater = 0
+      let fishHalo = 0
       for (const n of range(0, FISH)) {
         const f = flock.at(vec2(n, 0))
         const fx = floor((f.x * svScale + pageOff.x) / cellW)
@@ -1035,6 +1036,9 @@ export default shader({
         // > for the head and tail of a fish facing right, < facing left; the
         // body cell between them is the other way
         const greater = mix(1 - faceRight, faceRight, step(0.5, abs(rel - 1)))
+        // a ring of calmer field round it, a cell either side and above and below
+        const haloHere = f.w * (1 - step(1.5, abs(cell.y - fy))) * step(-1.5, rel) * (1 - step(3.5, rel))
+        fishHalo = max(fishHalo, haloHere)
         fishHit = max(fishHit, fishHere)
         fishRel = mix(fishRel, rel, fishHere)
         fishGreater = mix(fishGreater, greater, fishHere)
@@ -1051,6 +1055,7 @@ export default shader({
       // while its switch is off, and none close to a shark
       const clear = smoothstep(20, 120, sd)
       const useFish = fishHit * step(0.02, lifeNow.x)
+      const useFish0 = lifeNow.x
       const useBubble = bubbleHit * step(0.02, lifeNow.y) * (1 - useFish)
       const useKelp = kelpHit * step(0.02, lifeNow.z) * (1 - max(useFish, useBubble))
       const critA =
@@ -1069,11 +1074,12 @@ export default shader({
       const solidPart = useFish * (1 - step(abs(fishRel), 0.5)) + useBubble + useKelp
 
       const src = vec2(mix(mix(mix(fieldCell, waterCell, shaped), denseCell, step(0.5, body)), critCell, crit))
-      const g = ink(
+      const gInk = ink(
         vec2(src.x * ACW + local.x, src.y * ACH + local.y),
         local,
         knobStyle() * (1 - crit * (1 - solidPart)),
       )
+      const g = gInk * (1 - 0.8 * fishHalo * useFish0 * (1 - crit))
 
       // the chat column, from the prompt box's edges, kept darker
       const uv = vec2(p.uv)
@@ -1166,7 +1172,7 @@ export default shader({
       // the light's, the bubbles in foam, the kelp between the field and the
       // sharks and calmer than either. Under the chat they dim past the field.
       const fishBase = vec3(mix(sharkHead, vec3(0.6, 0.68, 0.82), light))
-      const fishCol = vec3(mix(fishBase, foamCol, 0.2) * 1.35)
+      const fishCol = vec3(mix(fishBase, foamCol, 0.2) * 1.9)
       const kelpCol = vec3(mix(glyphCol, fishBase, 0.5) * 1.35)
       const critCol = vec3((fishCol * useFish + foamCol * 0.9 * useBubble + kelpCol * useKelp) * critA)
       const lit3 = vec3(mix(flashed, critCol, crit))
