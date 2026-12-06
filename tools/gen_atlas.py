@@ -45,10 +45,10 @@ WATER = "~=-."  # crest, flank, swell, trough
 WATER_EACH = 16
 DENSE = "#%80=+*"
 DENSE_EACH = 16
-# in this order: < and > for the small fish, then . degree o O for the bubbles
+# in this order: « and » (< and > are not allowed bare in the SVG) for the small fish, then . degree o O for the bubbles
 # (they grow as they rise), then | / \ for the kelp. A few cells of each: the
 # shader needs one, but a spread keeps the window's cropping from touching all
-EXTRA = "<>.°oO|/\\"
+EXTRA = "«».°oO|/\\"
 EXTRA_EACH = 4
 
 # the even field, with a blank now and then
