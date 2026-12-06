@@ -20,10 +20,13 @@ const FIELD_ROWS = 5
 const STRIP_MID = 6.1
 const STRIP = 0.45
 const SIDE = 9
-// pieces of colour per column and per row the field is drawn in
-const PER_COL = 2
-const PER_ROW = 4
-const PER_COL_STRIP = 3
+// pieces of colour per column and per row the field is drawn in: a drawn
+// tree may serialize to 100000 characters at most, and each piece is a Box
+const PER_COL = 1
+const PER_ROW = 3
+const PER_COL_STRIP = 2
+// a position rounded, so the tree stays short
+const r2 = (v: number) => Math.round(v * 100) / 100
 // how far a "●" glyph is raised to sit on its line's middle
 const KNOB_LIFT = 0.14
 
@@ -125,10 +128,10 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
       field.push(
         <Box
           position="absolute"
-          left={0.5 + i * cellW}
-          top={j * cellH}
-          width={cellW + 0.02}
-          height={cellH + 0.02}
+          left={r2(0.5 + i * cellW)}
+          top={r2(j * cellH)}
+          width={r2(cellW + 0.02)}
+          height={r2(cellH + 0.02)}
           backgroundColor={hexOf(now.h, (i + 0.5) / cols, 1 - (j + 0.5) / (FIELD_ROWS * PER_ROW))}
         />,
       )
@@ -147,9 +150,9 @@ const Picker: ClientModule<PickerProps, Dragged> = (props, surface) => {
       {Array.from({ length: pieces }, (_, k) => (
         <Box
           position="absolute"
-          left={0.5 + k * pieceW}
+          left={r2(0.5 + k * pieceW)}
           top={STRIP_MID - STRIP / 2}
-          width={pieceW + 0.02}
+          width={r2(pieceW + 0.02)}
           height={STRIP}
           backgroundColor={hexOf((k + 0.5) / pieces, 1, 1)}
         />
