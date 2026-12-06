@@ -33,7 +33,7 @@ const lumOf = (hex: string) => {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255
 }
 const ringOn = (under: string, knob: string) =>
-  Math.abs(lumOf(under) - lumOf(knob)) > 0.35 ? knob : lumOf(under) > 0.5 ? '#1d2230' : '#f2f2f5'
+  lumOf(knob) > 0.5 ? (lumOf(under) > 0.6 ? '#1d2230' : knob) : lumOf(under) < 0.4 ? '#f2f2f5' : knob
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / Math.max(b - a, 0.0001)))
   return t * t * (3 - 2 * t)
@@ -99,9 +99,8 @@ const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
           backgroundColor={mixed(props.head, props.tail, smooth(now.from, now.to, (k + 0.5) / count))}
         />
       ))}
-      {/* each knob: a dot of the colour the bar has there, in a ring that
-          stands out from the pane; one glyph size, so both sit on one middle.
-          A plain light dot was lost on a light bar. */}
+      {/* each knob: a light dot, ringed dark where the bar under it is as
+          light, so it is never lost; one glyph size, so both sit on one middle */}
       {[now.from, now.to].flatMap(v => [
         <Box
           position="absolute"
@@ -112,7 +111,7 @@ const Range: ClientModule<RangeProps, Dragged> = (props, surface) => {
           justifyContent="center"
           alignItems="center"
         >
-          <Text color={mixed(props.head, props.tail, smooth(now.from, now.to, v))} size="title">
+          <Text color={props.knob} size="title">
             ●
           </Text>
         </Box>,

@@ -1341,7 +1341,7 @@ export const register: Register = on => {
             </Text>
           </Box>
         )}
-        <Box key={`group-card-${key}`} flexDirection="column" gap={1} borderStyle="round" borderDimColor paddingX={1} paddingY={0}>
+        <Box key={`group-card-${key}`} flexDirection="column" gap="sm" borderStyle="round" borderDimColor paddingX="md" paddingY="sm">
           {children}
         </Box>
         {hint !== undefined && (
@@ -1444,8 +1444,8 @@ export const register: Register = on => {
             <Text dimColor>{changed ? `${status}, изменена, не сохранено` : status}</Text>
             {naming ?? actions}
             <Text key="scope-now" dimColor>
-              {where === 'own' ? 'Своя тема этой сессии' : 'Общая тема; правки здесь останутся только в этой сессии'}
-              {others > 0 ? `; своя тема ещё в ${others}` : ''}
+              {where === 'own' ? 'В этой сессии своя тема.' : 'Общая тема. Правки останутся только в этой сессии.'}
+              {others > 0 ? ` Своя ещё в ${others}.` : ''}
             </Text>
             <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
               {(where === 'own' || others > 0) && (
@@ -1476,7 +1476,7 @@ export const register: Register = on => {
           groups(
             group(
               'colours',
-              'Цвета',
+              undefined,
               <Box key="colours-box" flexDirection="column" gap={1}>
                 {colorRow(partOf('page'))}
                 {colorRow(partOf('glyph'))}
@@ -1498,7 +1498,7 @@ export const register: Register = on => {
           groups(
             group(
               'sharks',
-              'Акулы',
+              undefined,
               <Box key="sharks-box" flexDirection="column" gap={1}>
                 {choice('sharks', 'Сколько', String(sharks), [['0', 'нет'], ['1', 'одна'], ['2', 'две']], v =>
                   change({ mode: Number(v) + 3 * glass }),
@@ -1548,7 +1548,7 @@ export const register: Register = on => {
           groups(
             group(
               'water',
-              'Вода',
+              undefined,
               <Box key="water-box" flexDirection="column" gap={1}>
                 {choice('glass', 'Вид', String(glass), [['0', 'символами'], ['1', 'как стекло']], v =>
                   change({ mode: sharks + 3 * Number(v) }),
@@ -1576,7 +1576,7 @@ export const register: Register = on => {
           groups(
             group(
               'rain',
-              'Дождь · бета',
+              undefined,
               <Box key="rain-box" flexDirection="column" gap={1}>
                 {choice('rain', 'Дождь', String(now.knobs.rain >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'идёт']], v =>
                   change({ rain: Number(v) }),
@@ -1598,7 +1598,7 @@ export const register: Register = on => {
                 {now.knobs.rain >= 0.5 && slider(DENSITY)}
                 {now.knobs.rain >= 0.5 && colorRow(partOf('drops'))}
               </Box>,
-              'Идёт слева и справа от текста, не попадая ни на текст, ни на акул.',
+              'Бета. Идёт слева и справа от текста, не попадая ни на текст, ни на акул.',
             ),
             now.knobs.rain >= 0.5 &&
               group(
@@ -1632,7 +1632,7 @@ export const register: Register = on => {
           groups(
             group(
               'glyphs',
-              'Символы',
+              undefined,
               <Box key="glyphs-box" flexDirection="column" gap={1}>
                 {choice('style', 'Вид', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'символы'], ['1', 'блоки']], v =>
                   change({ style: Number(v) }),
