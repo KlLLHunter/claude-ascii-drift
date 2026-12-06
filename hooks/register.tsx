@@ -521,15 +521,34 @@ const settingsFor = async ($: Api, id: string) => {
 // what the app's theme depends on (the shader reads the rest live)
 const themeKey = (s: DriftSettings) => `${lookOf(s.look).id}|${paintOf(s).page}`
 
-// The settings as kept across sessions, all but the open name field: the
-// presets always shared, the look where this session's comes from.
-const keep = async ($: Api, s: DriftSettings) => {
-  if ((await read($, scope)) === 'shared') {
-    await $.store.set('settings', { ...s, naming: '' })
-    return
+// Two plain values alike, whatever order their keys were written in.
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return a === b
   }
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  return (
+    ka.length === kb.length &&
+    ka.every(k => sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  )
+}
+
+// The settings as kept across sessions, all but the open name field. The
+// presets and the extra knobs' fold are always shared. A look changed here
+// stays here: the first change in a session showing the shared look gives it
+// its own, so trying looks in one session leaves the others as they are; the
+// shared look moves only when it is sent out (see spread).
+const keep = async ($: Api, s: DriftSettings) => {
   const shared = whole(await $.store.get('settings'))
   await $.store.set('settings', { ...shared, presets: s.presets, advanced: s.advanced, naming: '' })
+  const { at: _mineAt, ...mine } = ownPart(s)
+  const { at: _theirAt, ...theirs } = ownPart(shared)
+
+  if ((await read($, scope)) === 'shared' && sameValue(mine, theirs)) {
+    return
+  }
+  await update($, scope, () => 'own')
   const id = await $.session.id()
   const owns = ownsOf(await $.store.get('own'))
   await $.store.set('own', trimmed({ ...owns, [id]: ownPart(s) }))
@@ -970,7 +989,7 @@ export const register: Register = on => {
 
         {section('Где показывать')}
         <Text key="scope-now" dimColor>
-          {where === 'own' ? 'Только в этой сессии' : 'Во всех сессиях без своей темы'}
+          {where === 'own' ? 'Своя тема этой сессии' : 'Общая тема; правки здесь останутся только в этой сессии'}
           {others > 0 ? `; своя тема ещё в ${others}` : ''}
         </Text>
         <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
@@ -979,9 +998,6 @@ export const register: Register = on => {
           )}
           {where === 'own' && (
             <Button key="to-free" label="Где нет своей" onPress={() => void spread($, now, 'free')} />
-          )}
-          {where === 'shared' && (
-            <Button key="to-here" label="Только в этой" onPress={() => void spread($, now, 'here')} />
           )}
           {where === 'own' && <Button key="rejoin" label="Вернуть общую" onPress={() => void rejoin($)} />}
         </Box>

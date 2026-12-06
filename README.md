@@ -79,7 +79,7 @@ Type `/drift` to open the settings pane (its labels are in Russian). Sliders and
 - **Colours:** the page, the glyphs and the light, each picked from a continuous colour line or left as the template has them.
 - **Sharks:** how many (none, one or two), speed, colour, lightness, a second colour they shade into toward the tail, the prism sheen on their skin and the dark outline around them.
 - **Glyphs:** glyphs or solid blocks, brightness, and how much they calm down under the chat.
-- **Where to show:** the look can be shared by every session, sent only to sessions without one of their own, kept to this session alone, or this session can go back to the shared one.
+- **Where to show:** a look changed in a session stays in that session, so trying looks in one leaves the others alone. New sessions show the shared look; send yours there with **Во всех сессиях** (every session) or **Где нет своей** (sessions without their own), or take the shared one back with **Вернуть общую**.
 - **Advanced:** water as glyphs or as bending glass, cursor ripple, click splash, how fast glyphs change, the prism glint and light strength.
 
 Save any combination as your own preset with **Save as new**. Your presets and settings are kept across sessions.
