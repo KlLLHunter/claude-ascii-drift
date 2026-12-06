@@ -1360,9 +1360,9 @@ export const register: Register = on => {
           value={String(Math.round(now.knobs.rain))}
           options={[
             { value: '0', label: 'нет' },
-            { value: '1', label: 'капли' },
-            { value: '2', label: 'дождь' },
-            { value: '3', label: 'косой ливень' },
+            { value: '1', label: 'редкий' },
+            { value: '2', label: 'средний' },
+            { value: '3', label: 'густой' },
           ]}
           onSelect={v => void change({ rain: Number(v) })}
         />
