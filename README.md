@@ -40,6 +40,21 @@ A theme mod for the Claude desktop app. The background turns into a living field
   </tr>
 </table>
 
+### Blocks
+
+The glyphs can also be drawn as solid blocks: every cell of the field becomes a lit square, and the sharks turn into pixel art. Switch it under **Glyphs → View** in `/drift`; it works with every look and keeps through preset changes.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/blocks-mono.webp" alt="Blocks style: two grey pixel-art hammerheads crossing on a grid of squares"></td>
+    <td width="50%"><img src="docs/blocks-warm.webp" alt="Blocks style: a cream shark fading to pink on a brown grid"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Monochrome, blocks</sub></td>
+    <td align="center"><sub>A warm look, blocks</sub></td>
+  </tr>
+</table>
+
 ## Install
 
 At the prompt of a Claude Code session:
@@ -63,7 +78,8 @@ Type `/drift` to open the settings pane (its labels are in Russian). Sliders and
 - **Look:** five templates (Obsidian, Midnight, Embers, and two light ones, Paper and Snow) plus ready-made presets: Ghost, Depth, Neon, Lava, Monochrome, Ink, Sakura, Reef and Aurora.
 - **Colours:** the page, the glyphs and the light, each picked from a continuous colour line or left as the template has them.
 - **Sharks:** how many (none, one or two), speed, colour, lightness, a second colour they shade into toward the tail, the prism sheen on their skin and the dark outline around them.
-- **Glyphs:** brightness, and how much they calm down under the chat.
+- **Glyphs:** glyphs or solid blocks, brightness, and how much they calm down under the chat.
+- **Where to show:** the look can be shared by every session, sent only to sessions without one of their own, kept to this session alone, or this session can go back to the shared one.
 - **Advanced:** water as glyphs or as bending glass, cursor ripple, click splash, how fast glyphs change, the prism glint and light strength.
 
 Save any combination as your own preset with **Save as new**. Your presets and settings are kept across sessions.
