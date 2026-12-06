@@ -9,9 +9,8 @@ loads, under Reduce Motion, or when the shader cannot play, so drawn alone it
 has to show as the bare page: no background of its own, glyphs in the page
 colour.
 
-The shader needs cells that hold one known glyph: the water's ~ = - . , the
-dense glyphs the sharks are made of, and the few glyphs the small fish, the
-bubbles and the kelp are drawn with. They are not rows of their own (those
+The shader needs cells that hold one known glyph: the water's ~ = - . and
+the dense glyphs the sharks are made of. They are not rows of their own (those
 showed as stripes) but single cells of the even field, near the middle, where
 the window never crops the atlas, and each is set at row r and at row
 ROWS-1-r alike, so they read the same whichever way the shader counts rows.
@@ -45,11 +44,6 @@ WATER = "~=-."  # crest, flank, swell, trough
 WATER_EACH = 16
 DENSE = "#%80=+*"
 DENSE_EACH = 16
-# in this order: < and > for the small fish, then . degree o O for the bubbles
-# (they grow as they rise), then | / \ for the kelp. A few cells of each: the
-# shader needs one, but a spread keeps the window's cropping from touching all
-EXTRA = "<>.°oO|/\\"
-EXTRA_EACH = 4
 
 # the even field, with a blank now and then
 grid = [[random.choice(GLYPHS) if random.random() > 0.1 else " " for _ in range(COLS)] for _ in range(ROWS)]
@@ -66,8 +60,6 @@ for glyph in WATER:
         cells.append((free.pop(), glyph))
 for n in range(len(DENSE) * DENSE_EACH):
     cells.append((free.pop(), DENSE[n % len(DENSE)]))
-for n in range(len(EXTRA) * EXTRA_EACH):
-    cells.append((free.pop(), EXTRA[n // EXTRA_EACH]))
 # the reference cells: the page alone, and the glyph colour alone
 cells.append((free.pop(), " "))
 cells.append((free.pop(), "█"))
@@ -108,8 +100,6 @@ lines.append("])")
 lines.append(f"const WATER_EACH = {WATER_EACH}")
 lines.append(f"const DENSE_FROM = {len(WATER) * WATER_EACH}")
 lines.append(f"const DENSE_CELLS = {len(DENSE) * DENSE_EACH}")
-lines.append(f"const EXTRA_FROM = {len(WATER) * WATER_EACH + len(DENSE) * DENSE_EACH}")
-lines.append(f"const EXTRA_EACH = {EXTRA_EACH}")
 lines.append(f"const REF_BLANK = {len(cells) - 2}")
 lines.append(f"const REF_FULL = {len(cells) - 1}")
 lines.append("// CELLS end")

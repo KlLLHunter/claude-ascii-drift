@@ -33,9 +33,6 @@ const BASE: Knobs = {
   sheen: 0.6,
   sharkLight: 0,
   style: 0,
-  fish: 1,
-  bubbles: 1,
-  kelp: 1,
 }
 
 const LOOKS: Look[] = [
@@ -375,10 +372,9 @@ const tenths = (v: number, top: number) => Math.min(top, Math.max(0, Math.round(
 const packed = (k: Knobs, c: Colors) => ({
   form: (k.mode * 10 + (c.page ?? 0)) * 13 + tenths(k.pace * 4, 12),
   tone: (k.palette * 11 + tenths(k.shade * 10, 10)) * 11 + tenths(k.sheen * 10, 10),
-  // the on/off switches ride on the top of waves, lamp and shape (see drift.ts)
-  waves: (k.fish >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
-  lamp: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
-  shape: (k.kelp >= 0.5 ? 441 : 0) + tenths((k.bright - 0.5) * 20, 20) * 21 + tenths(k.outline * 10, 20),
+  waves: tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
+  lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
+  shape: tenths((k.bright - 0.5) * 20, 20) * 21 + tenths(k.outline * 10, 20),
   // the lightness only counts for a picked colour
   body:
     (k.style >= 0.5 ? 286 : 0) +
@@ -442,17 +438,6 @@ const whole = (v: unknown): DriftSettings => {
 const edit = ($: Parameters<typeof update>[0], fn: (old: DriftSettings) => DriftSettings) =>
   update($, settings, raw => fn(whole(raw)))
 
-// The knobs that are a way of seeing the sea rather than part of a look: how
-// many sharks, glyphs or blocks, and which small life swims, rises or sways.
-// A template or a ready-made preset keeps them as they are set.
-const prefs = (k: Knobs): Pick<Knobs, 'mode' | 'style' | 'fish' | 'bubbles' | 'kelp'> => ({
-  mode: k.mode,
-  style: k.style,
-  fish: k.fish,
-  bubbles: k.bubbles,
-  kelp: k.kelp,
-})
-
 // What the settings stand on: the preset in use, or the template. A template
 // keeps the sharks and water as they are set.
 const sourceOf = (s: DriftSettings) => {
@@ -464,10 +449,10 @@ const sourceOf = (s: DriftSettings) => {
   const ready = READY.find(p => p.name === s.ready)
 
   if (ready !== undefined) {
-    return { look: ready.look, knobs: { ...ready.knobs, ...prefs(s.knobs) }, colors: ready.colors }
+    return { look: ready.look, knobs: { ...ready.knobs, mode: s.knobs.mode, style: s.knobs.style }, colors: ready.colors }
   }
   const look = lookOf(s.look)
-  return { look: look.id, knobs: { ...look.knobs, ...prefs(s.knobs) }, colors: {} }
+  return { look: look.id, knobs: { ...look.knobs, mode: s.knobs.mode, style: s.knobs.style }, colors: {} }
 }
 
 // whether the settings differ from what they stand on
@@ -785,7 +770,7 @@ export const register: Register = on => {
             old => ({
               ...old,
               look: r.look,
-              knobs: { ...r.knobs, ...prefs(old.knobs) },
+              knobs: { ...r.knobs, mode: old.knobs.mode, style: old.knobs.style },
               colors: r.colors,
               preset: '',
               ready: r.name,
@@ -802,7 +787,7 @@ export const register: Register = on => {
         old => ({
           ...old,
           look: t.id,
-          knobs: { ...t.knobs, ...prefs(old.knobs) },
+          knobs: { ...t.knobs, mode: old.knobs.mode, style: old.knobs.style },
           colors: {},
           preset: '',
           ready: '',
@@ -1040,38 +1025,6 @@ export const register: Register = on => {
         {colorRow(partOf('tail'))}
         {slider(SHEEN)}
         {slider(OUTLINE)}
-
-        {section('Подводная жизнь')}
-        <Select
-          key="fish"
-          label="Рыбки: "
-          value={String(now.knobs.fish >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'стайки' },
-          ]}
-          onSelect={v => void change({ fish: Number(v) })}
-        />
-        <Select
-          key="bubbles"
-          label="Пузырьки: "
-          value={String(now.knobs.bubbles >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'поднимаются' },
-          ]}
-          onSelect={v => void change({ bubbles: Number(v) })}
-        />
-        <Select
-          key="kelp"
-          label="Водоросли: "
-          value={String(now.knobs.kelp >= 0.5 ? 1 : 0)}
-          options={[
-            { value: '0', label: 'нет' },
-            { value: '1', label: 'качаются на дне' },
-          ]}
-          onSelect={v => void change({ kelp: Number(v) })}
-        />
 
         {section('Символы')}
         <Select
