@@ -494,13 +494,31 @@ function shark(u0: number, v0: number, t: number, sc: number, beat: number, phas
   const hu = u - 228 + 0.0018 * v * v
   d = min(d, max(abs(hu) - 26 * (1 - 0.25 * smoothstep(80, 150, av)), av - 150) + (1 - head) * 100000)
 
-  // pectoral fins, long and swept back
-  d = min(d, capsule(vec2(u, av), vec2(75, 26), vec2(-40, 140), 17, 6))
-  // pelvic fins
-  d = min(d, capsule(vec2(u, av), vec2(-125, 14), vec2(-160, 46), 9, 4))
+  // the pectoral and pelvic fins are drawn apart, each pair rigid (see fins)
   // tail, seen from above: two matching lobes
   d = min(d, capsule(vec2(u, av), vec2(-250, 0), vec2(-340, 62), 12, 5))
   return d * sc
+}
+
+// A pair of fins, rigid and square to the spine where they grow from: the
+// body's frame follows the bend of the spine, and in a sharp turn the bend is
+// tighter than the fins are long, so the fin on the inside was crushed and
+// the outer one stretched. root is where on the spine (in shark units, as u)
+// they grow; a, b, ra, rb the capsule of one fin, from root to tip. Answers
+// u and v in page units and the distance, as sharkFrame does.
+function fins(centre: vec2, sk: number, f: vec4, sc: number, root: number, a: vec2, b: vec2, ra: number, rb: number, t: number, beat: number, phase: number): vec3 {
+  const s = (150 - root) * sc
+  const at = trailAt(sk, s, f)
+  const fore = trailAt(sk, max(s - 30 * sc, 0), f)
+  const aft = trailAt(sk, s + 30 * sc, f)
+  const run = vec2(fore - aft)
+  const tan = vec2(run / max(length(run), 0.001))
+  const w = vec2(centre - at)
+  const u = root + dot(w, tan) / sc
+  // they sway with the body where they grow, as one piece
+  const swing = clamp((140 - root) / 420, 0, 1)
+  const v = dot(w, vec2(-tan.y, tan.x)) / sc - 26 * sin(t * beat + phase + root * 0.013) * swing * swing
+  return vec3(u * sc, v * sc, capsule(vec2(u, abs(v)), a, b, ra, rb) * sc)
 }
 
 // A point of the page in shark sk's frame: x along its spine, y across, z
@@ -541,9 +559,20 @@ function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: numbe
   // is the neck itself, so the body's frame would lay the hammer out in a
   // ring round it, a ghost arc in front of the real hammer.
   const dHead = shark(headU, vh, t, sc, beat, phase, 1) + (1 - step(0, uh)) * 100000
-  const dBody = shark(bodyU, bestV, t, sc, beat, phase, 0)
+  const dTrunk = shark(bodyU, bestV, t, sc, beat, phase, 0)
+  // pectoral fins, long and swept back, then the pelvic fins
+  const pect = fins(centre, sk, f, sc, 75, vec2(75, 26), vec2(-40, 140), 17, 6, t, beat, phase)
+  const pelv = fins(centre, sk, f, sc, -125, vec2(-125, 14), vec2(-160, 46), 9, 4, t, beat, phase)
+  const usePect = step(pect.z, dTrunk)
+  const u1 = mix(bodyU, pect.x, usePect)
+  const v1 = mix(bestV, pect.y, usePect)
+  const d1 = min(dTrunk, pect.z)
+  const usePelv = step(pelv.z, d1)
+  const u2 = mix(u1, pelv.x, usePelv)
+  const v2 = mix(v1, pelv.y, usePelv)
+  const dBody = min(d1, pelv.z)
   const useHead = step(dHead, dBody)
-  return vec3(mix(bodyU, headU, useHead), mix(bestV, vh, useHead), min(dHead, dBody))
+  return vec3(mix(u2, headU, useHead), mix(v2, vh, useHead), min(dHead, dBody))
 }
 
 // Water: a wave field a quarter as sharp as the window, stepped twice a
