@@ -1,6 +1,6 @@
 # ASCII drift
 
-A theme mod for the Claude desktop app. The background turns into a living field of ASCII glyphs, and hammerhead sharks made of the same glyphs swim through it. Everything runs in a GPU shader, so the glyphs keep changing, the water ripples under your cursor, and a click sends out a splash.
+A theme mod for the Claude desktop app. The background turns into a living field of ASCII glyphs, and hammerhead sharks made of the same glyphs swim through it, each finding its own path. Everything runs in a GPU shader, so the glyphs keep changing, the water ripples under your cursor, and a click sends out a splash.
 
 <table>
   <tr>
@@ -75,7 +75,7 @@ Layout is in points, so it looks the same at any scaling. On 100% scaling a glyp
 ## How it works
 
 - `hooks/register.tsx` sets the theme, draws the `/drift` pane and packs the settings into the shader's eight values.
-- `hooks/drift.ts` is the shader: the glyph field, the shark shapes and routes, the water and the light.
+- `hooks/drift.ts` is the shader: the glyph field, the shark shapes, the water and the light. Each shark steers itself on the GPU: it heads for the part of the screen the sharks have visited least, sways as it swims, sometimes turns aside from the other shark, and starts on a new path every launch.
 - `hooks/slider.tsx` and `hooks/hues.tsx` draw the sliders and colour lines in the pane.
 - `hooks/atlas.ts` is the still glyph sheet the shader reads glyphs from.
 
