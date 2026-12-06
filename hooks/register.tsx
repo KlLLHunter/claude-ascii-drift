@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
-import type { Register, ThemeSetArgs } from 'claude-code'
+import type { CoreEngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 import { ATLAS } from './atlas'
-import type { Knobs, DriftSettings, Preset, Part, Colors } from '../types'
+import type { Knobs, DriftSettings, Preset, Part, Colors, Scope } from '../types'
 
 // The templates: the app's colours, the shader's palette (a row of drift.ts's
 // PALETTES, for how it lights and inks), the colours of each part and the
@@ -452,15 +452,105 @@ const round = (v: number) => Math.round(v * 100) / 100
 const clampTo = (d: Dial, v: number) =>
   round(Math.min(d.high, Math.max(d.low, d.low + Math.round((v - d.low) / d.step) * d.step)))
 
-// the settings as kept across sessions: all but the open name field
-const keep = ($: { store: { set(key: string, value: DriftSettings): Promise<unknown> } }, s: DriftSettings) =>
-  $.store.set('settings', { ...s, naming: '' })
+// ---- which sessions a look is for ----
+//
+// The store keeps one shared look under `settings` (with the presets, which
+// every session shares) and, under `own`, the looks single sessions keep for
+// themselves, by session id. A session with an entry there shows its own look;
+// any other shows the shared one, and follows it live when another session
+// changes it.
+
+// the parts of $ these helpers call
+type Api = Pick<CoreEngineInterface, 'state' | 'store' | 'session' | 'theme'>
+
+const scope = atom({ plugin: 'ascii-drift', key: 'scope' } as const, 'shared' as Scope)
+
+// the part of the settings a session can keep as its own
+type Own = Pick<DriftSettings, 'look' | 'knobs' | 'colors' | 'preset' | 'ready'> & { at: number }
+const ownPart = (s: DriftSettings): Own => ({
+  look: s.look,
+  knobs: s.knobs,
+  colors: s.colors,
+  preset: s.preset,
+  ready: s.ready,
+  at: Date.now(),
+})
+// sessions' own looks as kept by any version
+const ownsOf = (v: unknown): Record<string, Own> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, Own>) : {}
+// at most this many sessions keep their own look; the oldest gives way
+const OWN_KEEP = 40
+const trimmed = (owns: Record<string, Own>) =>
+  Object.fromEntries(
+    Object.entries(owns)
+      .sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0))
+      .slice(0, OWN_KEEP),
+  )
+
+// what this session shows: its own look over the shared settings, or those
+const settingsFor = async ($: Api, id: string) => {
+  const shared = await $.store.get('settings')
+  const own = ownsOf(await $.store.get('own'))[id]
+  const base = typeof shared === 'object' && shared !== null ? shared : {}
+  return {
+    now: { ...whole(own === undefined ? base : { ...base, ...own }), naming: '' as const },
+    where: (own === undefined ? 'shared' : 'own') as Scope,
+  }
+}
+
+// what the app's theme depends on (the shader reads the rest live)
+const themeKey = (s: DriftSettings) => `${lookOf(s.look).id}|${paintOf(s).page}`
+
+// The settings as kept across sessions, all but the open name field: the
+// presets always shared, the look where this session's comes from.
+const keep = async ($: Api, s: DriftSettings) => {
+  if ((await read($, scope)) === 'shared') {
+    await $.store.set('settings', { ...s, naming: '' })
+    return
+  }
+  const shared = whole(await $.store.get('settings'))
+  await $.store.set('settings', { ...shared, presets: s.presets, advanced: s.advanced, naming: '' })
+  const id = await $.session.id()
+  const owns = ownsOf(await $.store.get('own'))
+  await $.store.set('own', trimmed({ ...owns, [id]: ownPart(s) }))
+}
+
+// Where the look in this session goes: `all` makes it the shared one and
+// drops every session's own; `free` makes it the shared one and leaves the
+// sessions with their own as they are; `here` keeps it for this session alone.
+const spread = async ($: Api, s: DriftSettings, to: 'all' | 'free' | 'here') => {
+  const id = await $.session.id()
+  const owns = ownsOf(await $.store.get('own'))
+
+  if (to === 'here') {
+    await update($, scope, () => 'own')
+    await keep($, s)
+    return
+  }
+  await update($, scope, () => 'shared')
+  await $.store.set('settings', { ...s, naming: '' })
+  const { [id]: _mine, ...others } = owns
+  await $.store.set('own', to === 'all' ? {} : others)
+}
+
+// this session back to the shared look
+const rejoin = async ($: Api) => {
+  const id = await $.session.id()
+  const { [id]: _mine, ...others } = ownsOf(await $.store.get('own'))
+  await $.store.set('own', others)
+  await update($, scope, () => 'shared')
+  const { now } = await settingsFor($, id)
+  await update($, settings, () => now)
+  await $.theme.set(themeOf(now))
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    // the settings as last set, from any session
-    const now = { ...whole(await $.store.get('settings')), naming: '' as const }
+    // this session's own look, or the shared one as last set from any session
+    const id = await $.session.id()
+    const { now, where } = await settingsFor($, id)
     await update($, settings, () => now)
+    await update($, scope, () => where)
 
     const theme = THEMES.get(now.look)!
     const unpainted = theme.problems.find(line => line.startsWith("Desktop won't paint"))
@@ -485,6 +575,31 @@ export const register: Register = on => {
       seen = mtime
       const text = mtime === 0 ? ATLAS : await $.fs.read(live)
       await update($, scene, () => text)
+    })
+
+    // Another session may change the shared look, or drop this one's own (a
+    // look sent to all sessions): follow it, as the store has no change event.
+    let shown = JSON.stringify(now)
+    $.clock.every(2000, async () => {
+      const { now: fresh, where: was } = await settingsFor($, id)
+      const held = whole(await read($, settings))
+      const text = JSON.stringify({ ...fresh, advanced: held.advanced })
+
+      if (text === shown && was === (await read($, scope))) {
+        return
+      }
+      shown = text
+      await update($, scope, () => was)
+      // the open name field and the extra knobs' fold stay as this pane has them
+      const moved = await update($, settings, old => ({
+        ...fresh,
+        advanced: whole(old).advanced,
+        naming: whole(old).naming,
+      }))
+
+      if (themeKey(moved) !== themeKey(held)) {
+        await $.theme.set(themeOf(moved))
+      }
     })
 
     return next(e)
@@ -566,6 +681,10 @@ export const register: Register = on => {
     // the desktop app draws sliders and colour pickers; elsewhere buttons alone
     const Client = 'Client' in els ? els.Client : undefined
     const now = whole(await read($, settings))
+    const where = await read($, scope)
+    const id = await $.session.id()
+    // how many other sessions keep a look of their own
+    const others = Object.keys(ownsOf(await $.store.get('own'))).filter(k => k !== id).length
     const look = lookOf(now.look)
     const sharks = now.knobs.mode % 3
     const glass = now.knobs.mode >= 3 ? 1 : 0
@@ -825,6 +944,24 @@ export const register: Register = on => {
         />
         <Text dimColor>{changed ? `${status}, изменён, не сохранено` : status}</Text>
         {naming ?? actions}
+
+        {section('Где показывать')}
+        <Text key="scope-now" dimColor>
+          {where === 'own' ? 'Только в этой сессии' : 'Во всех сессиях без своей темы'}
+          {others > 0 ? `; своя тема ещё в ${others}` : ''}
+        </Text>
+        <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
+          {(where === 'own' || others > 0) && (
+            <Button key="to-all" label="Во всех сессиях" onPress={() => void spread($, now, 'all')} />
+          )}
+          {where === 'own' && (
+            <Button key="to-free" label="Где нет своей" onPress={() => void spread($, now, 'free')} />
+          )}
+          {where === 'shared' && (
+            <Button key="to-here" label="Только в этой" onPress={() => void spread($, now, 'here')} />
+          )}
+          {where === 'own' && <Button key="rejoin" label="Вернуть общую" onPress={() => void rejoin($)} />}
+        </Box>
 
         {section('Цвета')}
         {colorRow(partOf('page'))}

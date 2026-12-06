@@ -49,8 +49,12 @@ export type DriftSettings = {
   naming: '' | 'new' | 'rename' | 'delete'
 }
 
+// Where this session's look comes from: the shared one, which every session
+// without its own shows, or its own.
+export type Scope = 'shared' | 'own'
+
 declare module 'claude-code' {
   interface PluginState {
-    'ascii-drift': { scene: SceneMarkup; settings: DriftSettings }
+    'ascii-drift': { scene: SceneMarkup; settings: DriftSettings; scope: Scope }
   }
 }
