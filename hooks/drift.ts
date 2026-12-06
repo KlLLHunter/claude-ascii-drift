@@ -291,17 +291,15 @@ function capsule(p: vec2, a: vec2, b: vec2, ra: number, rb: number): number {
 // for a target in the part of the screen the sharks have seen least lately,
 // sways either side as it goes, and turns aside from the other shark when it
 // is in the mood, which comes and goes, so now and then they still cross.
-// Three buffers hold it: `fish` the sharks, `wake` the path each has swum (the
+// Three buffers hold it: `fish` the sharks, `wake` each one's spine (the
 // body lies along it), `seen` where the sharks have been.
 // How the map divides the screen.
 const GX = 16
 const GY = 9
-// The path kept behind each shark: TRAIL points, GAP page units apart, more
+// The spine behind each shark: TRAIL joints, GAP page units apart, more
 // than the big shark's body needs (11 chords of 52 * S).
 const TRAIL = 40
 const GAP = 40
-// Page units a shark swims for a bend in its path to ease out by e.
-const RELAX = 650
 // Seconds for the map to cool by e, and how wide a shark marks it.
 const FORGET = 150
 const MARK = 380
@@ -477,49 +475,43 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
   return vec4(mix(mix(row0, row1, step(0.5, p.cell.y)), row2, step(1.5, p.cell.y)))
 })
 
-// The path each shark has swum: x is the point, newest first, y the shark.
-// Each time a shark passes another GAP units the points move down one and
-// the first takes where it is now. On a new start it is a straight line.
-// As the shark swims on, each point but the first drifts toward the line
-// through the two ahead of it, so a bend left by a sharp turn eases out:
-// the older the point, the more, so the tail straightens before the body
-// has swum the whole arc.
+// Each shark's spine: a chain of TRAIL joints GAP page units apart, the first
+// GAP behind the neck; x is the joint, nearest first, y the shark. Each frame
+// every joint is pulled along the line to the one ahead of it, back to GAP
+// from it, the way a trailer follows its tractor: on a straight the chain
+// lies along the path, but in a sharp turn it does not retrace the arc, it
+// cuts the corner, and the tail swings out behind like a tram's rear car.
+// A joint reads the one ahead as it stood a frame ago, so each link would
+// stretch by what the shark swam in that frame: it is that much shorter. On a
+// new start the chain is a straight line.
 const wake: Buffer = buffer({ size: [TRAIL, 2], float: 32, filter: 'nearest' }, p => {
   const k = p.cell.x
   const s = p.cell.y
   const f0 = fish.at(vec2(s, 0))
   const f1 = fish.at(vec2(s, 1))
   const f2 = fish.at(vec2(s, 2))
-  const nb = floor(f0.w / GAP)
-  const moved = step(floor(f1.w / GAP) + 0.5, nb)
   const head = vec4(f0.x, f0.y, 0, 1)
-  const prev = vec4(mix(wake.at(vec2(k - 1, s)), head, 1 - step(0.5, k)))
-  const kept = vec4(mix(wake.at(vec2(k, s)), prev, moved))
-  // the line through the two points ahead (the head ahead of the first two)
-  const before = vec4(mix(wake.at(vec2(k - 2, s)), head, 1 - step(1.5, k)))
-  const run = vec2(vec2(prev.x, prev.y) - vec2(before.x, before.y))
-  const straight = vec2(vec2(prev.x, prev.y) + (run / max(length(run), 0.001)) * GAP)
-  // how far the shark swam this frame decides how far the points drift; none
-  // on a frame the points move down, when their neighbours change places
-  const ease = (1 - exp(-max(f0.w - f1.w, 0) / RELAX)) * step(0.5, k) * (1 - moved)
-  const drift = vec2(mix(vec2(kept.x, kept.y), straight, ease))
-  const eased = vec4(drift.x, drift.y, 0, 1)
+  const ahead = vec4(mix(wake.at(vec2(k - 1, s)), head, 1 - step(0.5, k)))
+  const own = wake.at(vec2(k, s))
+  const swum = clamp(f0.w - f1.w, 0, GAP * 0.5)
+  const link = GAP - swum * step(0.5, k)
   const dir = vec2(cos(f0.z), sin(f0.z))
-  const line = vec2(vec2(f0.x, f0.y) - dir * (k * GAP + f0.w - nb * GAP))
-  return vec4(mix(eased, vec4(line.x, line.y, 0, 1), f2.z))
+  const away = vec2(vec2(own.x, own.y) - vec2(ahead.x, ahead.y))
+  const far = length(away)
+  const back = vec2(mix(vec2(0, 0) - dir, away / max(far, 0.001), step(0.001, far)))
+  const pulled = vec2(vec2(ahead.x, ahead.y) + back * link)
+  const line = vec2(vec2(f0.x, f0.y) - dir * ((k + 1) * GAP))
+  return vec4(mix(vec4(pulled.x, pulled.y, 0, 1), vec4(line.x, line.y, 0, 1), f2.z))
 })
 
-// The point of shark sk's path s page units behind its neck. f is its row 0.
+// The point of shark sk's spine s page units behind its neck. f is its row 0.
 function trailAt(sk: number, s: number, f: vec4): vec2 {
-  const lead = max(f.w - floor(f.w / GAP) * GAP, 0.001)
-  const first = wake.at(vec2(0, sk))
-  const near = vec2(mix(vec2(f.x, f.y), vec2(first.x, first.y), clamp(s / lead, 0, 1)))
-  const idx = max(s - lead, 0) / GAP
+  const idx = max(s, 0) / GAP
   const i0 = floor(idx)
-  const a = wake.at(vec2(i0, sk))
-  const b = wake.at(vec2(i0 + 1, sk))
-  const far = vec2(mix(vec2(a.x, a.y), vec2(b.x, b.y), idx - i0))
-  return vec2(mix(near, far, step(lead, s)))
+  const before = wake.at(vec2(i0 - 1, sk))
+  const a = vec2(mix(vec2(before.x, before.y), vec2(f.x, f.y), 1 - step(0.5, i0)))
+  const b = wake.at(vec2(i0, sk))
+  return vec2(mix(a, vec2(b.x, b.y), idx - i0))
 }
 
 // A shark seen from above, in its own frame: u runs tail (-) to head (+), v
