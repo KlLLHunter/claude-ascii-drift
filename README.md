@@ -61,6 +61,18 @@ The glyphs can also be drawn as solid blocks: every cell of the field becomes a 
 
 Off by default. Under **Sea life (beta)** in `/drift` you can switch on rising bubbles and swaying kelp on the sea floor. Both are drawn with the same glyphs and keep clear of the sharks.
 
+### Rain (beta)
+
+Off by default. Under **Дождь (бета)** in `/drift`, switch **По бокам от текста** to **идёт** and rain falls on the water left and right of the chat, never over the text or the sharks. Seen from above like the rest of the scene, each drop falls as a short streak, may splash as it lands, and sends out a small ring that lights the glyphs it passes.
+
+- **Вид** (kind): slanting `/`, straight `|`, slanting `\`, or drops alone with no streaks.
+- **Густота** (density): 4 to 60 drops a second.
+- **Брызги** (splashes) on or off, the rings' size (0 for none) and how long they last.
+- Colours of their own for the drops and for the rings. Unset, the drops take the light's colour and the rings the drops'.
+- Under **Ещё** (more): the exact lean, the streaks' length, and how much each drop stirs the water itself, sending waves across it like a click.
+
+Picking another template or ready-made preset keeps the rain as you set it, colours included.
+
 ## Install
 
 At the prompt of a Claude Code session:
@@ -109,7 +121,7 @@ Layout is in points, so it looks the same at any scaling. On 100% scaling a glyp
 ## How it works
 
 - `hooks/register.tsx` sets the theme, draws the `/drift` pane and packs the settings into the shader's eight values. The colours ride in the glyph sheet as tiny swatches the shader reads; a colour being changed in the pane comes through three of the values instead, as a new sheet would restart the shader.
-- `hooks/drift.ts` is the shader: the glyph field, the shark shapes, the water and the light. Each shark steers itself on the GPU: it heads for the part of the screen the sharks have visited least, sways as it swims, sometimes turns aside from the other shark, and starts on a new path every launch.
+- `hooks/drift.ts` is the shader: the glyph field, the shark shapes, the water, the rain and the light. Each shark steers itself on the GPU: it heads for the part of the screen the sharks have visited least, sways as it swims, sometimes turns aside from the other shark, and starts on a new path every launch.
 - `hooks/slider.tsx`, `hooks/picker.tsx` and `hooks/range.tsx` draw the sliders, the colour pickers and the head-to-tail shading bar in the pane.
 - `hooks/atlas.ts` is the still glyph sheet the shader reads glyphs from.
 
