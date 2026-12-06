@@ -16,6 +16,8 @@ export type Knobs = {
   outline: number
   sheen: number
   sharkLight: number
+  // 0 the cells draw glyphs, 1 solid blocks
+  style: number
 }
 
 // The parts a colour is picked for: the page, the field's glyphs, the sharks

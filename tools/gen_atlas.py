@@ -31,11 +31,14 @@ BASE = 22.5  # baseline inside a cell, so glyphs sit within their row
 COLS = int(W // CW)  # 197
 ROWS = int(H // CH)  # 60
 GLYPHS = "0123456789:.=+*#%|~^-_!?"
-# No background, and the glyphs in a stand-in colour that register.tsx
-# swaps for the page colour in use: drawn alone, the atlas is the bare page
-# with its glyphs all but invisible on it, and the shader reads each glyph
-# from its coverage (alpha), not its colour.
-FG = "#010203"
+# Stand-in colours register.tsx swaps for the page colour in use and one a
+# shade off it: drawn alone, the atlas is the bare page with its glyphs all but
+# invisible on it. The shader measures both colours from two reference cells,
+# one blank and one solid, so it reads the glyphs however faint they are.
+# (It cannot read them from their coverage: the app does not always keep the
+# picture's transparency.)
+BG = "#010203"
+FG = "#040506"
 
 WATER = "~=-."  # crest, flank, swell, trough
 WATER_EACH = 16
@@ -57,6 +60,9 @@ for glyph in WATER:
         cells.append((free.pop(), glyph))
 for n in range(len(DENSE) * DENSE_EACH):
     cells.append((free.pop(), DENSE[n % len(DENSE)]))
+# the reference cells: the page alone, and the glyph colour alone
+cells.append((free.pop(), " "))
+cells.append((free.pop(), "█"))
 for (c, r), glyph in cells:
     grid[r][c] = glyph
     grid[ROWS - 1 - r][c] = glyph
@@ -73,6 +79,7 @@ texts = [
 svg = (
     f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice">'
     f"<style>text{{font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;font-size:{FS}px;white-space:pre;fill:{FG}}}</style>"
+    f'<rect width="{W}" height="{H}" fill="{BG}"/>'
     f'{"".join(texts)}'
     "</svg>"
 )
@@ -93,6 +100,8 @@ lines.append("])")
 lines.append(f"const WATER_EACH = {WATER_EACH}")
 lines.append(f"const DENSE_FROM = {len(WATER) * WATER_EACH}")
 lines.append(f"const DENSE_CELLS = {len(DENSE) * DENSE_EACH}")
+lines.append(f"const REF_BLANK = {len(cells) - 2}")
+lines.append(f"const REF_FULL = {len(cells) - 1}")
 lines.append("// CELLS end")
 block = "\n".join(lines)
 

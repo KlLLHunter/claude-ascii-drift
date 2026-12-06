@@ -84,10 +84,13 @@ const CELLS = table([
   [125, 27], [129, 24], [113, 23], [97, 22], [130, 23], [71, 24], [74, 26], [74, 29],
   [113, 29], [105, 28], [73, 23], [83, 25], [127, 24], [90, 22], [76, 23], [123, 23],
   [92, 28], [93, 27], [74, 27], [129, 22], [124, 25], [94, 28], [85, 29], [123, 28],
+  [110, 27], [118, 22],
 ])
 const WATER_EACH = 16
 const DENSE_FROM = 64
 const DENSE_CELLS = 112
+const REF_BLANK = 176
+const REF_FULL = 177
 // CELLS end
 // The settings pane's knobs (register.tsx sends them). A shader takes 8
 // numbers, so most hold two: a high part that changes now and then and a low
@@ -110,7 +113,8 @@ const DENSE_CELLS = 112
 // shape: bright twentieths * 21 + outline tenths. bright (0.5 to 1.5, as
 // 0.5 + twentieths): the field's glyphs; outline (0 to 2): how wide the dark
 // border round each shark is, 1 as first drawn.
-// body: shark lightness tenths * 26 + swim tenths. The lightness (1 to 10, 0
+// body: style * 286 + shark lightness tenths * 26 + swim tenths. style: 0
+// glyphs, 1 solid blocks. The lightness (1 to 10, 0
 // for the part's own) of a picked shark colour, 10 white for grey; swim (0 to
 // 2.5): how fast the sharks swim, 1 as the routes were made.
 // tintA: glyph * 32 + light, tintB: shark * 32 + tail: each part's colour, 0
@@ -122,7 +126,7 @@ const knob = values({
   waves: [0, 440],
   lamp: [0, 440],
   shape: [0, 440],
-  body: [0, 285],
+  body: [0, 571],
   tintA: [0, 1023],
   tintB: [0, 1023],
 })
@@ -150,11 +154,19 @@ function knobShade(): number {
 function knobSheen(): number {
   return low(knob.tone, 11) / 10
 }
+// body: style * 286 + sharkLight * 26 + swim; rounded first, as its range
+// is more than 285 steps
+function bodyRest(): number {
+  return floor(knob.body + 0.5) - knobStyle() * 286
+}
+function knobStyle(): number {
+  return high(floor(knob.body + 0.5), 286)
+}
 function knobSwim(): number {
-  return low(knob.body, 26) / 10
+  return low(bodyRest(), 26) / 10
 }
 function knobSharkLight(): number {
-  return high(knob.body, 26) / 10
+  return high(bodyRest(), 26) / 10
 }
 function knobRipple(): number {
   return high(knob.waves, 21) / 10
@@ -242,15 +254,29 @@ function atlasUv(q: vec2): vec2 {
   return vec2((q * s + off) / size)
 }
 
+function lumOf(c: vec4): number {
+  return dot(vec3(c.r, c.g, c.b), vec3(0.299, 0.587, 0.114))
+}
+
 // How much glyph ink the atlas has at a point of it, 0 to 1. Only the middle
 // of a cell is read, so no neighbour's overhang comes along.
 function ink(q: vec2, local: vec2): number {
-  // the atlas has no background: a glyph is where it covers the page
+  // the atlas's page and glyph colours are a shade apart and change with the
+  // theme, so both are measured from the reference cells
   const c = scene.sample(atlasUv(q))
+  const lum = lumOf(c)
+  const blank = vec2(CELLS.at(REF_BLANK))
+  const full = vec2(CELLS.at(REF_FULL))
+  const bg = lumOf(scene.sample(atlasUv(vec2((blank.x + 0.5) * ACW, (blank.y + 0.5) * ACH))))
+  const fg = lumOf(scene.sample(atlasUv(vec2((full.x + 0.5) * ACW, (full.y + 0.5) * ACH))))
+  const span = fg - bg
+  const apart = step(0.004, abs(span))
+  const glyph = clamp((lum - bg) / mix(1, span, apart), 0, 1) * apart
   const inside =
     smoothstep(0.6, 1.5, local.x) * (1 - smoothstep(ACW - 1.5, ACW - 0.6, local.x)) *
     smoothstep(0.75, 2.2, local.y) * (1 - smoothstep(ACH - 2.2, ACH - 0.75, local.y))
-  return clamp(c.a, 0, 1) * inside
+  // as blocks, every cell is solid
+  return mix(glyph, 1, knobStyle()) * inside
 }
 
 // The distance from p to a tapered capsule from a (radius ra) to b (radius rb).

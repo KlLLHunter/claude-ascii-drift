@@ -32,6 +32,7 @@ const BASE: Knobs = {
   outline: 0.3,
   sheen: 0.6,
   sharkLight: 0,
+  style: 0,
 }
 
 const LOOKS: Look[] = [
@@ -295,6 +296,22 @@ const paintOf = (s: DriftSettings): Record<Part, string> => {
   return out
 }
 
+// A colour a shade off the page's: lighter on a dark page, darker on a light
+// one. The atlas draws its glyphs in it, so drawn alone it is all but the bare
+// page; the shader measures the two apart (see tools/gen_atlas.py).
+const shadeOff = (hex: string) => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+
+  if (m === null) {
+    return '#6b7084'
+  }
+  const rgb = [m[1], m[2], m[3]].map(h => parseInt(h ?? '0', 16))
+  const [r = 0, g = 0, b = 0] = rgb
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  const step = lum > 0.5 ? -16 : 16
+  return `#${rgb.map(v => Math.min(255, Math.max(0, v + step)).toString(16).padStart(2, '0')).join('')}`
+}
+
 // The template's theme, its glass tinted with the page colour in use.
 const themeOf = (s: DriftSettings): ThemeSetArgs => {
   const args = THEMES.get(lookOf(s.look).id)!.args
@@ -359,7 +376,10 @@ const packed = (k: Knobs, c: Colors) => ({
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
   shape: tenths((k.bright - 0.5) * 20, 20) * 21 + tenths(k.outline * 10, 20),
   // the lightness only counts for a picked colour
-  body: (c.shark === undefined ? 0 : tenths(k.sharkLight * 10, 10)) * 26 + tenths(k.swim * 10, 25),
+  body:
+    (k.style >= 0.5 ? 286 : 0) +
+    (c.shark === undefined ? 0 : tenths(k.sharkLight * 10, 10)) * 26 +
+    tenths(k.swim * 10, 25),
   tintA: (c.glyph ?? 0) * 32 + (c.light ?? 0),
   tintB: (c.shark ?? 0) * 32 + (c.tail ?? 0),
 })
@@ -429,10 +449,10 @@ const sourceOf = (s: DriftSettings) => {
   const ready = READY.find(p => p.name === s.ready)
 
   if (ready !== undefined) {
-    return { look: ready.look, knobs: { ...ready.knobs, mode: s.knobs.mode }, colors: ready.colors }
+    return { look: ready.look, knobs: { ...ready.knobs, mode: s.knobs.mode, style: s.knobs.style }, colors: ready.colors }
   }
   const look = lookOf(s.look)
-  return { look: look.id, knobs: { ...look.knobs, mode: s.knobs.mode }, colors: {} }
+  return { look: look.id, knobs: { ...look.knobs, mode: s.knobs.mode, style: s.knobs.style }, colors: {} }
 }
 
 // whether the settings differ from what they stand on
@@ -613,7 +633,8 @@ export const register: Register = on => {
     const now = whole(await read($, settings))
     // the atlas's glyphs in the page colour (see tools/gen_atlas.py), so it
     // shows as the bare page while the shader loads
-    const source = (await read($, scene)).split('#010203').join(paintOf(now).page)
+    const page = paintOf(now).page
+    const source = (await read($, scene)).split('#010203').join(page).split('#040506').join(shadeOff(page))
 
     // The Svg is a still field of glyphs; the shader animates it on the GPU.
     return (
@@ -730,7 +751,7 @@ export const register: Register = on => {
             old => ({
               ...old,
               look: r.look,
-              knobs: { ...r.knobs, mode: old.knobs.mode },
+              knobs: { ...r.knobs, mode: old.knobs.mode, style: old.knobs.style },
               colors: r.colors,
               preset: '',
               ready: r.name,
@@ -747,7 +768,7 @@ export const register: Register = on => {
         old => ({
           ...old,
           look: t.id,
-          knobs: { ...t.knobs, mode: old.knobs.mode },
+          knobs: { ...t.knobs, mode: old.knobs.mode, style: old.knobs.style },
           colors: {},
           preset: '',
           ready: '',
@@ -990,6 +1011,16 @@ export const register: Register = on => {
         {slider(OUTLINE)}
 
         {section('Символы')}
+        <Select
+          key="style"
+          label="Вид: "
+          value={String(now.knobs.style >= 0.5 ? 1 : 0)}
+          options={[
+            { value: '0', label: 'символы' },
+            { value: '1', label: 'блоки' },
+          ]}
+          onSelect={v => void change({ style: Number(v) })}
+        />
         {slider(BRIGHT)}
         {slider(SHADE)}
 
