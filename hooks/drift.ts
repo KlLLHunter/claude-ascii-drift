@@ -2,7 +2,7 @@
 // glyphs; this reads it as a texture, gives every cell a glyph borrowed from a
 // random other cell that changes now and then, lays a slow prism glint over the
 // field, and swims a hammerhead shark made of the same cells through it, with
-// small fish, rising bubbles and swaying kelp, each of which can be switched
+// rising bubbles and swaying kelp, each of which can be switched
 // off. The chat column is kept darker so its words stay clear.
 import {
   abs,
@@ -113,9 +113,9 @@ const REF_FULL = 177
 // tone: (palette * 11 + shade tenths) * 11 + sheen tenths. palette: which set
 // of PALETTES rows; shade (0 to 1): how calm the page is kept under the text;
 // sheen (0 to 1): how much of the prism's colours ripple over the sharks.
-// waves: fish * 441 + ripple tenths * 21 + splash tenths. ripple: how much a
-// moving cursor stirs the water; splash: how big a press is. Each 0 to 2. fish
-// (0 or 1): the small fish.
+// waves: ripple tenths * 21 + splash tenths. ripple: how much a
+// moving cursor stirs the water; splash: how big a press is. Each 0 to 2.
+// (The 441 step of waves is no longer used: the small fish are gone.)
 // lamp: bubbles * 441 + light tenths * 21 + glint twentieths. light (0 to 2):
 // how strong the light is, the pool on the page, the glow and the flash of a
 // press; glint (0 to 1): the prism glint. bubbles (0 or 1): rising bubbles.
@@ -609,149 +609,10 @@ function trailAt(sk: number, s: number, sc: number): vec2 {
   return vec2(mix(vec2(a.x, a.y), vec2(b.x, b.y), idx - i0))
 }
 
-// THE SMALL FISH. Two schools of FISH_EACH, each fish three cells long (> < >
-// facing right, < > < facing left). Each steers itself, frame by frame, in
-// page units like the sharks: toward its school's slow-roaming goal, with the
-// school's middle and heading, apart from any fish that is too near, and away
-// from the sharks and the cursor, quickening as it flees. The buffer `flock`
-// holds them, x the fish. Row 0: place, which way it faces (1 right, -1 left),
-// and 1 once it has started. Row 1: velocity, and 1 once it has started.
-const FISH_EACH = 10
-const FISH = 20
-// How near a school-mate steers it (page units), how near any fish is too
-// near, and the speed it cruises at, quicker by PANIC_FAST when it flees.
-const SCHOOL_REACH = 520
-const TOO_NEAR = 70
-const CRUISE = 150
-const PANIC_FAST = 1.9
-// A fish's heading is flattened toward the sideways, so it mostly swims
-// across, as its glyphs lie.
-const FLATTEN = 0.55
-// How far (a sigma, page units) a shark's hammer and body, and the cursor,
-// frighten a fish.
-const SCARE_HEAD = 420
-const SCARE_BODY = 330
-const SCARE_CURSOR = 300
 // The share of the window's columns that hold a lane of bubbles, and a strand
 // of kelp.
 const BUBBLE_LANES = 0.03
 const KELP_LANES = 0.06
-
-// Where school s heads for now: a slow Lissajous over the shown page, so no
-// corner is favoured and the two schools take different roads.
-function schoolGoal(s: number, r: vec4): vec2 {
-  const mid = vec2((r.x + r.z) * 0.5, (r.y + r.w) * 0.5)
-  const half = vec2((r.z - r.x) * 0.5, (r.w - r.y) * 0.5)
-  return vec2(
-    mid.x + half.x * (0.55 * sin(time * 0.037 + s * 2.1) + 0.3 * sin(time * 0.0113 + s * 4.7 + 1)),
-    mid.y + half.y * (0.4 * sin(time * 0.053 + s * 1.3 + 1) + 0.2 * sin(time * 0.017 + s * 3.1)),
-  )
-}
-
-const flock: Buffer = buffer({ size: [FISH, 2], float: 32, filter: 'nearest' }, p => {
-  const i = p.cell.x
-  const a0 = flock.at(vec2(i, 0))
-  const a1 = flock.at(vec2(i, 1))
-  const r = shown()
-  const sdt = min(dt, 0.1)
-  const school = floor(i / FISH_EACH)
-
-  // the buffer starts empty, and empties again when the mod reloads or many
-  // settings change: each fish then starts round its school's goal, heading
-  // any way. Like the sharks it waits a tenth of a second, so the time and
-  // the frame's length it seeds from differ from one start to the next.
-  const fresh = (1 - step(0.5, a1.z)) * step(0.1, time)
-  const ang = hash1(i * 7.1 + time * 91.7 + dt * 9973) * 6.2832
-  const ang2 = hash1(i * 5.9 + time * 13.3 + dt * 7919) * 6.2832
-  const goal0 = schoolGoal(school, r)
-  const start = vec2(goal0 + vec2(cos(ang), sin(ang)) * 250 * hash1(i * 3.3 + dt * 631))
-  const pos = vec2(mix(vec2(a0.x, a0.y), start, fresh))
-  const vel = vec2(mix(vec2(a1.x, a1.y), vec2(cos(ang2), sin(ang2)) * CRUISE, fresh))
-
-  // the others: the school-mates' middle and heading, and a push from any
-  // fish too near
-  let coh = vec2(0, 0)
-  let ali = vec2(0, 0)
-  let sep = vec2(0, 0)
-  let mates = 0
-  for (const j of range(0, FISH)) {
-    const q = flock.at(vec2(j, 0))
-    const w = flock.at(vec2(j, 1))
-    const d = vec2(vec2(q.x, q.y) - pos)
-    const dist = length(d)
-    const same = 1 - step(0.5, abs(floor(j / FISH_EACH) - school))
-    const near = same * (1 - smoothstep(SCHOOL_REACH * 0.5, SCHOOL_REACH, dist))
-    const other = step(0.5, abs(j - i))
-    coh = vec2(coh + d * near)
-    ali = vec2(ali + vec2(w.x, w.y) * near)
-    mates += near
-    sep = vec2(sep - (d / max(dist, 1)) * (1 - smoothstep(0, TOO_NEAR, dist)) * other)
-  }
-
-  // fear: of each shark's hammer and spine joints, and of the cursor
-  let flee = vec2(0, 0)
-  for (const k of range(0, 2)) {
-    const f = fish.at(vec2(k, 0))
-    const alive = step(k + 0.5, sharksOn()) * step(0.5, fish.at(vec2(k, 2)).x)
-    const hammer = vec2(vec2(f.x, f.y) + vec2(cos(f.z), sin(f.z)) * 200)
-    const ah = vec2(pos - hammer)
-    const dh = length(ah)
-    flee = vec2(flee + (ah / max(dh, 1)) * exp(-(dh * dh) / (2 * SCARE_HEAD * SCARE_HEAD)) * alive)
-    for (const jn of range(0, 12)) {
-      const q = spine.at(vec2(jn, k))
-      const ab = vec2(pos - vec2(q.x, q.y))
-      const db = length(ab)
-      flee = vec2(flee + (ab / max(db, 1)) * exp(-(db * db) / (2 * SCARE_BODY * SCARE_BODY)) * alive)
-    }
-  }
-  for (const ptr of pointers) {
-    const ac = vec2(pos - toSvg(ptr.at))
-    const dc = length(ac)
-    const here = 1 - step(0.0001, ptr.gone)
-    flee = vec2(flee + (ac / max(dc, 1)) * exp(-(dc * dc) / (2 * SCARE_CURSOR * SCARE_CURSOR)) * here)
-  }
-  const fleeLen = length(flee)
-  const panic = min(fleeLen, 1)
-  const away = vec2(flee / max(fleeLen, 1))
-
-  // where it wants to go
-  const cen = vec2(coh / max(mates, 1))
-  const cenLen = length(cen)
-  const toMiddle = vec2((cen / max(cenLen, 1)) * smoothstep(40, 250, cenLen))
-  const heading = vec2(ali / max(length(ali), 1))
-  const gv = vec2(goal0 - pos)
-  const toGoal = vec2(gv / max(length(gv), 1))
-  // turned back from the edges, harder when fleeing, so a shark never drives
-  // a school off the page
-  const edge = vec2(320, 220)
-  const wall = vec2(
-    clamp((r.x + edge.x - pos.x) / edge.x, 0, 1) - clamp((pos.x - (r.z - edge.x)) / edge.x, 0, 1),
-    clamp((r.y + edge.y - pos.y) / edge.y, 0, 1) - clamp((pos.y - (r.w - edge.y)) / edge.y, 0, 1),
-  )
-  const raw = vec2(toGoal * 0.5 + toMiddle + heading * 1.3 + sep * 2.4 + away * 4 + wall * 3 * (1 + 2 * panic))
-  // a little wiggle of its own, then flattened toward the sideways
-  const wig = 0.18 * sin(time * 2.3 + i * 1.7)
-  const wiggled = vec2(raw.x * cos(wig) - raw.y * sin(wig), raw.x * sin(wig) + raw.y * cos(wig))
-  const want = vec2(wiggled.x, wiggled.y * FLATTEN)
-  const speed = CRUISE * (0.85 + 0.3 * hash1(i * 2.7 + 5.5)) * (1 + (PANIC_FAST - 1) * panic)
-  const wanted = vec2((want / max(length(want), 0.001)) * speed)
-  // the velocity eases to it: smooth, and quicker to turn when fleeing
-  const turned = vec2(mix(vel, wanted, 1 - exp(-sdt * (2.6 + 4 * panic))))
-  const moved = vec2(pos + turned * sdt)
-  // held inside the page, its speed across the edge lost
-  const kept = vec2(clamp(moved.x, r.x + 30, r.z - 30), clamp(moved.y, r.y + 30, r.w - 30))
-  const vOut = vec2(
-    turned.x * (1 - step(0.5, abs(kept.x - moved.x))),
-    turned.y * (1 - step(0.5, abs(kept.y - moved.y))),
-  )
-  // it turns round only once it is clearly swimming the other way
-  const facing = mix(a0.z, 1 - 2 * step(vel.x, 0), fresh)
-  const face = mix(facing, 1 - 2 * step(vOut.x, 0), step(25, abs(vOut.x)))
-  const started = max(a1.z, fresh)
-  const row0 = vec4(kept.x, kept.y, face, started)
-  const row1 = vec4(vOut.x, vOut.y, started, 0)
-  return vec4(mix(row0, row1, step(0.5, p.cell.y)))
-})
 
 // How much of each small thing shows: x the fish, y the bubbles, z the kelp.
 // Each eases to its switch, so a switch fades them in and out, and a change
@@ -937,7 +798,6 @@ export default shader({
     fish,
     wake,
     spine,
-    flock,
     picture(p => {
       const glassy = step(2.5, knobMode())
       const sharks = knobMode() - 3 * glassy
@@ -1020,66 +880,78 @@ export default shader({
       const floorRow = floor((size.y - 0.01) / cellH)
       const rowsUp = floorRow - cell.y
 
-      // a fish takes three cells of one row: its head in the cell it is in, the
-      // tail two cells behind. rel counts from the tail (0) to the head (2).
-      let fishHit = 0
-      let fishRel = 0
-      let fishGreater = 0
-      let fishHalo = 0
-      for (const n of range(0, FISH)) {
-        const f = flock.at(vec2(n, 0))
-        const fx = floor((f.x * svScale + pageOff.x) / cellW)
-        const fy = floor((f.y * svScale + pageOff.y) / cellH)
-        const faceRight = step(0, f.z)
-        const rel = mix(2 - (cell.x - fx), cell.x - fx + 2, faceRight)
-        const fishHere = f.w * (1 - step(0.5, abs(cell.y - fy))) * step(-0.5, rel) * (1 - step(2.5, rel))
-        // > for the head and tail of a fish facing right, < facing left; the
-        // body cell between them is the other way
-        const greater = mix(1 - faceRight, faceRight, step(0.5, abs(rel - 1)))
-        // a ring of calmer field round it, a cell either side and above and below
-        const haloHere = f.w * (1 - step(1.5, abs(cell.y - fy))) * step(-1.5, rel) * (1 - step(3.5, rel))
-        fishHalo = max(fishHalo, haloHere)
-        fishHit = max(fishHit, fishHere)
-        fishRel = mix(fishRel, rel, fishHere)
-        fishGreater = mix(fishGreater, greater, fishHere)
+      // bubbles rise in lanes: a lane is a column with a bubble now and then,
+      // two a time one behind the other, on a path that wobbles a cell to
+      // either side. A bubble grows as it rises. Each lane's bubbles run on a
+      // loop bubbleSpan rows long, from just under the window to above it.
+      const bubbleSpan = floorRow + 12
+      let bubbleHit = 0
+      let bubbleSize = 0
+      let bubbleFade = 1
+      for (const bdl of range(0, 3)) {
+        const bubLane = cell.x - 1 + bdl
+        const bubId = hash(vec2(bubLane, 7.3))
+        const bubLive = step(1 - BUBBLE_LANES, bubId)
+        const rise = 2.2 + 2.6 * fract(bubId * 13.7)
+        const launch = fract(bubId * 91.3) * bubbleSpan
+        for (const k of range(0, 2)) {
+          const climb = mod(launch + rise * time - k * 9, bubbleSpan)
+          const row = floorRow + 3 - climb
+          const wobble = floor(1.4 * sin(row * 0.21 + time * 0.35 + bubId * 6.28) + 0.5)
+          const bubHere =
+            bubLive * (1 - step(0.5, abs(bubLane + wobble - cell.x))) * (1 - step(0.5, abs(floor(row + 0.5) - cell.y)))
+          const grown = climb / bubbleSpan
+          bubbleHit = max(bubbleHit, bubHere)
+          bubbleSize = mix(bubbleSize, step(0.3, grown) + step(0.55, grown) + step(0.8, grown), bubHere)
+          bubbleFade = mix(bubbleFade, smoothstep(floorRow + 3, floorRow - 6, row), bubHere)
+        }
       }
 
-      const bubbleHit = 0
-      const bubbleSize = 0
-      const bubbleFade = 1
-      const kelpHit = 0
-      const kelpLean = 0
-      const kelpTip = 0
+      // kelp: a strand stands in a lane from the floor up, its sway growing
+      // toward the tip, and each cell leans like the strand there
+      let kelpHit = 0
+      let kelpLean = 0
+      let kelpTip = 0
+      for (const kdl of range(0, 5)) {
+        const kelpLane = cell.x - 2 + kdl
+        const kelpId = hash(vec2(kelpLane, 41.7))
+        const kelpLive = step(1 - KELP_LANES, kelpId)
+        const tall = 8 + 14 * fract(kelpId * 37.1)
+        const swayNow = clamp(rowsUp / tall, 0, 1)
+        const swayNext = clamp((rowsUp + 1) / tall, 0, 1)
+        const phase = time * 0.9 + kelpId * 50
+        const x0 = kelpLane + floor(2.4 * swayNow * sin(phase + rowsUp * 0.42) + 0.5)
+        const x1 = kelpLane + floor(2.4 * swayNext * sin(phase + (rowsUp + 1) * 0.42) + 0.5)
+        const kelpHere = kelpLive * (1 - step(0.5, abs(x0 - cell.x))) * step(0, rowsUp) * (1 - step(tall, rowsUp))
+        kelpHit = max(kelpHit, kelpHere)
+        kelpLean = mix(kelpLean, x1 - x0, kelpHere)
+        kelpTip = mix(kelpTip, rowsUp / tall, kelpHere)
+      }
 
       // which of them this cell shows: a fish over a bubble over kelp, none
       // while its switch is off, and none close to a shark
       const clear = smoothstep(20, 120, sd)
-      const useFish = fishHit * step(0.02, lifeNow.x)
-      const useFish0 = lifeNow.x
-      const useBubble = bubbleHit * step(0.02, lifeNow.y) * (1 - useFish)
-      const useKelp = kelpHit * step(0.02, lifeNow.z) * (1 - max(useFish, useBubble))
+      const useBubble = bubbleHit * step(0.02, lifeNow.y)
+      const useKelp = kelpHit * step(0.02, lifeNow.z) * (1 - useBubble)
       const critA =
         clear *
-        (useFish * lifeNow.x +
-          useBubble * (0.55 + 0.15 * bubbleSize) * bubbleFade * lifeNow.y +
+        (useBubble * (0.55 + 0.15 * bubbleSize) * bubbleFade * lifeNow.y +
           useKelp * (1 - 0.5 * kelpTip) * lifeNow.z)
       const crit = step(0.02, critA)
-      // the glyph: EXTRA's rows in order « » . degree o O | / \
+      // the glyph: EXTRA's rows in order < > . degree o O | / \
       const glyphGroup =
-        useFish * fishGreater +
         useBubble * (2 + bubbleSize) +
         useKelp * (6 + step(0.5, kelpLean) + 2 * step(kelpLean, -0.5))
       const critCell = vec2(EXTRA_COL + glyphGroup * EXTRA_STRIDE + floor(pick.y * EXTRA_EACH), EXTRA_ROW)
       // as blocks they are solid too, but a fish's tail keeps its fork
-      const solidPart = useFish * (1 - step(abs(fishRel), 0.5)) + useBubble + useKelp
+      const solidPart = useBubble + useKelp
 
       const src = vec2(mix(mix(mix(fieldCell, waterCell, shaped), denseCell, step(0.5, body)), critCell, crit))
-      const gInk = ink(
+      const g = ink(
         vec2(src.x * ACW + local.x, src.y * ACH + local.y),
         local,
         knobStyle() * (1 - crit * (1 - solidPart)),
       )
-      const g = gInk * (1 - 0.8 * fishHalo * useFish0 * (1 - crit))
 
       // the chat column, from the prompt box's edges, kept darker
       const uv = vec2(p.uv)
@@ -1172,9 +1044,8 @@ export default shader({
       // the light's, the bubbles in foam, the kelp between the field and the
       // sharks and calmer than either. Under the chat they dim past the field.
       const fishBase = vec3(mix(sharkHead, vec3(0.6, 0.68, 0.82), light))
-      const fishCol = vec3(mix(fishBase, foamCol, 0.2) * 1.9)
       const kelpCol = vec3(mix(glyphCol, fishBase, 0.5) * 1.35)
-      const critCol = vec3((fishCol * useFish + foamCol * 0.9 * useBubble + kelpCol * useKelp) * critA)
+      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp) * critA)
       const lit3 = vec3(mix(flashed, critCol, crit))
       const critDim = mix(1.0, 0.3, column)
       const water = vec3(foamCol * (shine * 0.035 + flash * 0.05) * glassy)
@@ -1192,7 +1063,7 @@ export default shader({
       const sharkInk = vec3(sharkTint * mix(vec3(1.0), tone * 1.6, 0.5))
       // the fish print in the sharks' ink, the kelp partly, the bubbles in
       // the field's
-      const critInk = vec3(mix(glyphInk, sharkInk, useFish + 0.25 * useBubble + 0.6 * useKelp))
+      const critInk = vec3(mix(glyphInk, sharkInk, 0.25 * useBubble + 0.6 * useKelp))
       const inkCol = vec3(mix(mix(glyphInk, sharkInk, body), critInk, crit))
       const lightOut = vec3(mix(calmPaper, inkCol, strength))
       // the bare page until the window has settled, then the field fades in

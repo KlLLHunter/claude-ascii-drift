@@ -18,8 +18,7 @@ export type Knobs = {
   sharkLight: number
   // 0 the cells draw glyphs, 1 solid blocks
   style: number
-  // 0 or 1: the small fish, the rising bubbles, the kelp on the floor
-  fish: number
+  // 0 or 1: the rising bubbles, the kelp on the floor
   bubbles: number
   kelp: number
 }
