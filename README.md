@@ -98,6 +98,8 @@ Press a colour's name to open its picker: a field of saturation and brightness, 
 
 The sharks take a tail colour too. Once one is set, the bar under it shows the shark from head (left) to tail in its real colours; drag its two knobs to choose where the shading starts and where it is complete. Knobs close together give a sharp band, far apart a soft fade. **Без перехода** makes the sharks one colour again.
 
+With two sharks, **Цвета: у каждой свои** (each its own) gives the second shark a colour and a tail colour of its own; the head-to-tail shading is the same for both.
+
 Colours saved by versions before 0.7.1 (picked from a strip of fixed hues) turn into the very same colours, presets included.
 
 ## Screens
