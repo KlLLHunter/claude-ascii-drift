@@ -79,16 +79,26 @@ The animated background is drawn by the desktop app. In a terminal the mod only 
 
 ## Settings
 
-Type `/drift` to open the settings pane (its labels are in Russian). Sliders and colour lines update the background live while you drag them.
+Type `/drift` to open the settings pane (its labels are in Russian). Sliders and colour pickers update the background live while you drag them, and the sharks keep swimming.
 
 - **Look:** five templates (Obsidian, Midnight, Embers, and two light ones, Paper and Snow) plus ready-made presets: Ghost, Depth, Neon, Lava, Monochrome, Ink, Sakura, Reef and Aurora.
-- **Colours:** the page, the glyphs and the light, each picked from a continuous colour line or left as the template has them.
-- **Sharks:** how many (none, one or two), speed, colour, lightness, a second colour they shade into toward the tail, the prism sheen on their skin and the dark outline around them.
+- **Colours:** the page, the glyphs and the light. Each row shows a square of the colour in use and its hex; open it for a picker (see below), or go back to the template's colour.
+- **Sharks:** how many (none, one or two), speed, colour, and a tail colour they shade into, with where the shading starts and ends. Under **Ещё** (more): brightness, the light rim along their edge, the prism sheen on their skin and the dark outline around them.
 - **Glyphs:** glyphs or solid blocks, brightness, and how much they calm down under the chat.
 - **Where to show:** a look changed in a session stays in that session, so trying looks in one leaves the others alone. New sessions show the shared look; send yours there with **Во всех сессиях** (every session) or **Где нет своей** (sessions without their own), or take the shared one back with **Вернуть общую**.
 - **Advanced:** water as glyphs or as bending glass, cursor ripple, click splash, how fast glyphs change, the prism glint and light strength.
 
 Save any combination as your own preset with **Save as new**. Your presets and settings are kept across sessions.
+
+### Colours
+
+<p align="center"><img src="docs/colour-pane.webp" width="40%" alt="The colour rows of the /drift pane: the shark colour's picker open, with its square, hex and a head-to-tail shading bar"></p>
+
+Press a colour's name to open its picker: a field of saturation and brightness, a hue strip under it, and a large square of the colour with its hex. Drag in either and the background follows. To set an exact colour, type it into **Hex** as `#1a2b3c` or `#abc`. **Как в шаблоне** puts the template's colour back.
+
+The sharks take a tail colour too. Once one is set, the bar under it shows the shark from head (left) to tail in its real colours; drag its two knobs to choose where the shading starts and where it is complete. Knobs close together give a sharp band, far apart a soft fade. **Без перехода** makes the sharks one colour again.
+
+Colours saved by versions before 0.7.1 (picked from a strip of fixed hues) turn into the very same colours, presets included.
 
 ## Screens
 
@@ -96,9 +106,9 @@ Layout is in points, so it looks the same at any scaling. On 100% scaling a glyp
 
 ## How it works
 
-- `hooks/register.tsx` sets the theme, draws the `/drift` pane and packs the settings into the shader's eight values.
+- `hooks/register.tsx` sets the theme, draws the `/drift` pane and packs the settings into the shader's eight values. The colours ride in the glyph sheet as tiny swatches the shader reads; a colour being changed in the pane comes through three of the values instead, as a new sheet would restart the shader.
 - `hooks/drift.ts` is the shader: the glyph field, the shark shapes, the water and the light. Each shark steers itself on the GPU: it heads for the part of the screen the sharks have visited least, sways as it swims, sometimes turns aside from the other shark, and starts on a new path every launch.
-- `hooks/slider.tsx` and `hooks/hues.tsx` draw the sliders and colour lines in the pane.
+- `hooks/slider.tsx`, `hooks/picker.tsx` and `hooks/range.tsx` draw the sliders, the colour pickers and the head-to-tail shading bar in the pane.
 - `hooks/atlas.ts` is the still glyph sheet the shader reads glyphs from.
 
 ## License
