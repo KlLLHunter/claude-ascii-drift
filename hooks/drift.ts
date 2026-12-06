@@ -317,6 +317,17 @@ function ink(q: vec2, local: vec2, solid: number): number {
   return mix(glyph, 1, solid) * inside
 }
 
+// The colours in use, as register.tsx paints them over a row of atlas cells
+// (and its mirror): 0 the page, 1 the glyphs, 2 the sharks' heads, 3 their
+// tails, 4 the light. The field's glyphs are kept off these cells.
+const SWATCH_COL = 92
+const SWATCH_ROW = 21
+const SWATCH_COUNT = 8
+function swatch(i: number): vec3 {
+  const c = scene.sample(atlasUv(vec2((SWATCH_COL + i + 0.5) * ACW, (SWATCH_ROW + 0.5) * ACH)))
+  return vec3(c.r, c.g, c.b)
+}
+
 // The distance from p to a tapered capsule from a (radius ra) to b (radius rb).
 function capsule(p: vec2, a: vec2, b: vec2, ra: number, rb: number): number {
   const pa = vec2(p - a)
@@ -851,7 +862,12 @@ export default shader({
       const solid = vec2(CELLS.at(REF_FULL))
       const rowOff = min(abs(picked.y - solid.y), abs(picked.y - (ATLAS_ROWS - 1 - solid.y)))
       const onSolid = step(abs(picked.x - solid.x) + rowOff, 0.5)
-      const fieldCell = vec2(picked.x + onSolid, picked.y)
+      const nearSolid = vec2(picked.x + onSolid, picked.y)
+      // nor are the colour swatches: a pick on them takes the cells past them
+      const swatchRow = min(abs(nearSolid.y - SWATCH_ROW), abs(nearSolid.y - (ATLAS_ROWS - 1 - SWATCH_ROW)))
+      const onSwatch =
+        step(swatchRow, 0.5) * step(SWATCH_COL - 0.5, nearSolid.x) * step(nearSolid.x, SWATCH_COL + SWATCH_COUNT - 0.5)
+      const fieldCell = vec2(nearSolid.x + onSwatch * SWATCH_COUNT, nearSolid.y)
       const denseCell = vec2(CELLS.at(DENSE_FROM + floor(fract(pick.x * 7.31 + pick.y) * DENSE_CELLS)))
 
       // the water, one height for the whole cell: high crests draw ~, the
@@ -959,20 +975,16 @@ export default shader({
       const glyphRow = pal(1)
       const sharkRow = pal(2)
       const light = pageRow.w
-      const base = tint(knobPage(), vec3(pageRow.x, pageRow.y, pageRow.z), vec2(0.35, 0.06), vec2(0.3, 0.93), light, 8, 0)
-      const glyphTint = tint(high(knob.tintA, 32), vec3(glyphRow.x, glyphRow.y, glyphRow.z), vec2(0.3, 0.45), vec2(0.3, 0.32), light, 28, 0)
+      const base = swatch(0)
+      const glyphTint = swatch(1)
       // the sharks' colour, shading into the tail's from head to tail
-      const sharkHead = tint(high(knob.tintB, 32), vec3(sharkRow.x, sharkRow.y, sharkRow.z), vec2(0.55, 0.7), vec2(0.45, 0.24), light, 28, knobSharkLight())
-      const tailIndex = low(knob.tintB, 32)
-      // the tail is richer than the head and follows its lightness only up to
-      // 0.6: the skin is brightened past 1 on the ridge and rim, so a paler
-      // hue washes out to white there
-      const sharkTail = tint(tailIndex, sharkHead, vec2(0.8, 0.6), vec2(0.6, 0.3), light, 28, min(knobSharkLight(), 0.6))
+      const sharkHead = swatch(2)
+      const sharkTail = swatch(3)
       const along = clamp((240 - su / sc) / 640, 0, 1)
       const sharkTint = vec3(mix(sharkHead, sharkTail, smoothstep(0.1, 0.9, along)))
       // the light's colour: the foam, the flash and the pool on the page
       const hiRow = pal(3)
-      const hiCol = tint(low(knob.tintA, 32), vec3(hiRow.x, hiRow.y, hiRow.z), vec2(0.85, 0.83), vec2(0.55, 0.26), light, 28, 0)
+      const hiCol = swatch(4)
 
       // the page: a soft pool of light, darker at the edges and calmer under
       // the chat. The glyphs are worked out as light on a dark page; a light

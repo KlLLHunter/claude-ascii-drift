@@ -298,6 +298,38 @@ const paintOf = (s: DriftSettings): Record<Part, string> => {
   return out
 }
 
+// Each part's colour exactly as the shader draws it: as paintOf, with a picked
+// shark colour at its lightness knob and the tail at that lightness up to 0.6.
+const drawnOf = (s: DriftSettings): Record<Part, string> => {
+  const look = lookOf(s.look)
+  const out = paintOf(s)
+  const lift = s.knobs.sharkLight
+  const shark = s.colors.shark
+  const tail = s.colors.tail
+
+  if (shark !== undefined) {
+    out.shark = colourOf(look.mode, 'shark', shark, lift >= 0.05 ? lift : undefined)
+  }
+  out.tail = tail === undefined ? out.shark : colourOf(look.mode, 'tail', tail, shark !== undefined && lift >= 0.05 ? Math.min(lift, 0.6) : undefined)
+  return out
+}
+
+// The shader reads each part's colour from a swatch: a cell of the atlas
+// painted over in that colour, at row SWATCH_ROW and its mirror (see
+// tools/gen_atlas.py), from column SWATCH_COL on, in SWATCHES' order. drift.ts
+// reads the same cells and keeps the field's glyphs off them.
+const SWATCH_COL = 92
+const SWATCH_ROW = 21
+const SWATCHES: Part[] = ['page', 'glyph', 'shark', 'tail', 'light']
+const swatchesOf = (colours: string[]) =>
+  colours
+    .flatMap((fill, i) =>
+      [SWATCH_ROW, 59 - SWATCH_ROW].map(
+        r => `<rect x="${((SWATCH_COL + i) * 16.2).toFixed(1)}" y="${r * 30}" width="16.2" height="30" fill="${fill}"/>`,
+      ),
+    )
+    .join('')
+
 // A colour a shade off the page's: lighter on a dark page, darker on a light
 // one. The atlas draws its glyphs in it, so drawn alone it is all but the bare
 // page; the shader measures the two apart (see tools/gen_atlas.py).
@@ -666,7 +698,13 @@ export const register: Register = on => {
     // the atlas's glyphs in the page colour (see tools/gen_atlas.py), so it
     // shows as the bare page while the shader loads
     const page = paintOf(now).page
-    const source = (await read($, scene)).split('#010203').join(page).split('#040506').join(shadeOff(page))
+    const drawn = drawnOf(now)
+    const source = (await read($, scene))
+      .split('#010203')
+      .join(page)
+      .split('#040506')
+      .join(shadeOff(page))
+      .replace('</svg>', `${swatchesOf(SWATCHES.map(part => drawn[part]))}</svg>`)
 
     // The Svg is a still field of glyphs; the shader animates it on the GPU.
     return (
