@@ -87,8 +87,9 @@ export type DriftSettings = {
 export type Scope = 'shared' | 'own'
 
 // What the settings pane has unfolded in this session: the part whose colour
-// picker is open ('' for none), the sharks' extra knobs and the rain's.
-export type PaneView = { open: Part | ''; sharkMore: boolean; rainMore?: boolean }
+// picker is open ('' for none), the sharks' extra knobs and the rain's, and
+// the tab shown (see register.tsx's TABS).
+export type PaneView = { open: Part | ''; sharkMore: boolean; rainMore?: boolean; tab?: string }
 
 declare module 'claude-code' {
   interface PluginState {

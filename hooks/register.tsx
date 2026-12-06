@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { CoreEngineInterface, Register, ThemeSetArgs } from 'claude-code'
+import type { CoreEngineInterface, Register, RenderChildren, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 import { ATLAS } from './atlas'
@@ -543,6 +543,15 @@ const START: DriftSettings = {
   naming: '',
 }
 const settings = atom({ plugin: 'ascii-drift', key: 'settings' } as const, START)
+
+// the pane's tabs, the first shown until another is picked
+const TABS = [
+  { id: 'colors', label: 'Цвета' },
+  { id: 'sharks', label: 'Акулы' },
+  { id: 'water', label: 'Вода' },
+  { id: 'rain', label: 'Дождь' },
+  { id: 'glyphs', label: 'Символы' },
+] as const
 
 // how wide a slider is, in columns, and a colour picker
 const COLUMNS = 24
@@ -1138,9 +1147,16 @@ export const register: Register = on => {
         ? { fill: look.accent, rest: '#34343e', knob: '#f2f2f5' }
         : { fill: look.accent, rest: '#c9ccd4', knob: '#1d2230' }
 
+    const shownValue = (d: Dial) => {
+      const v = now.knobs[d.key]
+      return d.step >= 1 ? String(Math.round(v)) : String(Math.round(v * 100) / 100)
+    }
     const slider = (d: Dial) => (
       <Box key={`dial-${d.key}`} flexDirection="column">
-        <Text>{d.label}</Text>
+        <Box flexDirection="row" gap={1}>
+          <Text>{d.label}</Text>
+          <Text dimColor>{shownValue(d)}</Text>
+        </Box>
         <Box flexDirection="row" gap={1}>
           <Button
             key={`${d.key}-down`}
@@ -1294,6 +1310,14 @@ export const register: Register = on => {
         {title}
       </Text>
     )
+    // a group of settings in a rounded frame, its title on top
+    const card = (key: string, title: string | undefined, children: RenderChildren) => (
+      <Box key={`card-${key}`} flexDirection="column" gap={1} borderStyle="round" borderDimColor paddingX={1} paddingY={0}>
+        {title !== undefined && section(title)}
+        {children}
+      </Box>
+    )
+    const tab = TABS.some(t => t.id === shownNow.tab) ? (shownNow.tab as string) : TABS[0]!.id
 
     // what the look stands on, whether it has changed, and what can be done
     const ready = READY.find(p => p.name === now.ready)
@@ -1328,7 +1352,7 @@ export const register: Register = on => {
       ) : (
         <Box key="actions" flexDirection="row" flexWrap="wrap" gap={1}>
           {changed && preset !== undefined && (
-            <Button key="save" label="Сохранить" onPress={() => void save()} />
+            <Button key="save" variant="primary" label="Сохранить" onPress={() => void save()} />
           )}
           <Button
             key="save-new"
@@ -1347,42 +1371,70 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        {section('Вид')}
-        <Select
-          key="look"
-          label=""
-          value={preset !== undefined ? `p:${preset.name}` : ready !== undefined ? `r:${ready.name}` : `t:${look.id}`}
-          options={[
-            ...LOOKS.map(l => ({ value: `t:${l.id}`, label: l.name })),
-            ...READY.map(p => ({ value: `r:${p.name}`, label: `Готовый: ${p.name}` })),
-            ...now.presets.map(p => ({ value: `p:${p.name}`, label: `Мой: ${p.name}` })),
-          ]}
-          onSelect={value => void pick(value)}
-        />
-        <Text dimColor>{changed ? `${status}, изменён, не сохранено` : status}</Text>
-        {naming ?? actions}
+        {card(
+          'look',
+          'Тема',
+          <Box key="look-box" flexDirection="column" gap={1}>
+            <Select
+              key="look"
+              label=""
+              value={preset !== undefined ? `p:${preset.name}` : ready !== undefined ? `r:${ready.name}` : `t:${look.id}`}
+              options={[
+                ...LOOKS.map(l => ({ value: `t:${l.id}`, label: l.name })),
+                ...READY.map(p => ({ value: `r:${p.name}`, label: `Готовый: ${p.name}` })),
+                ...now.presets.map(p => ({ value: `p:${p.name}`, label: `Мой: ${p.name}` })),
+              ]}
+              onSelect={value => void pick(value)}
+            />
+            <Text dimColor>{changed ? `${status}, изменена, не сохранено` : status}</Text>
+            {naming ?? actions}
+            <Text key="scope-now" dimColor>
+              {where === 'own' ? 'Своя тема этой сессии' : 'Общая тема; правки здесь останутся только в этой сессии'}
+              {others > 0 ? `; своя тема ещё в ${others}` : ''}
+            </Text>
+            <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
+              {(where === 'own' || others > 0) && (
+                <Button key="to-all" label="Во всех сессиях" onPress={() => void spread($, now, 'all')} />
+              )}
+              {where === 'own' && (
+                <Button key="to-free" label="Где нет своей" onPress={() => void spread($, now, 'free')} />
+              )}
+              {where === 'own' && <Button key="rejoin" label="Вернуть общую" onPress={() => void rejoin($)} />}
+            </Box>
 
-        {section('Где показывать')}
-        <Text key="scope-now" dimColor>
-          {where === 'own' ? 'Своя тема этой сессии' : 'Общая тема; правки здесь останутся только в этой сессии'}
-          {others > 0 ? `; своя тема ещё в ${others}` : ''}
-        </Text>
-        <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
-          {(where === 'own' || others > 0) && (
-            <Button key="to-all" label="Во всех сессиях" onPress={() => void spread($, now, 'all')} />
-          )}
-          {where === 'own' && (
-            <Button key="to-free" label="Где нет своей" onPress={() => void spread($, now, 'free')} />
-          )}
-          {where === 'own' && <Button key="rejoin" label="Вернуть общую" onPress={() => void rejoin($)} />}
+          </Box>,
+        )}
+
+        <Box key="tabs" flexDirection="row" flexWrap="wrap" gap="xs">
+          {TABS.map(t => (
+            <Button
+              key={`tab-${t.id}`}
+              label={t.label}
+              variant={t.id === tab ? 'primary' : undefined}
+              dimColor={t.id !== tab}
+              onPress={() => void unfold({ tab: t.id })}
+            />
+          ))}
         </Box>
 
-        {section('Цвета')}
-        {colorRow(partOf('page'))}
-        {colorRow(partOf('glyph'))}
-        {colorRow(partOf('light'))}
+        {tab === 'colors' &&
+          card(
+            'colors',
+            undefined,
+            <Box key="colors-box" flexDirection="column" gap={1}>
+              {colorRow(partOf('page'))}
+              {colorRow(partOf('glyph'))}
+              {colorRow(partOf('light'))}
+              {slider(LIGHT)}
+              {slider(GLINT)}
+            </Box>,
+          )}
 
-        {section('Акулы')}
+        {tab === 'sharks' &&
+          card(
+            'sharks',
+            undefined,
+            <Box key="sharks-box" flexDirection="column" gap={1}>
         <Select
           key="sharks"
           label="Сколько: "
@@ -1428,7 +1480,27 @@ export const register: Register = on => {
           </Box>
         )}
 
-        {section('Подводная жизнь (бета)')}
+            </Box>,
+          )}
+
+        {tab === 'water' &&
+          card(
+            'water',
+            undefined,
+            <Box key="water-box" flexDirection="column" gap={1}>
+            <Select
+              key="glass"
+              label="Вода: "
+              value={String(glass)}
+              options={[
+                { value: '0', label: 'символами' },
+                { value: '1', label: 'как стекло' },
+              ]}
+              onSelect={v => void change({ mode: sharks + 3 * Number(v) })}
+            />
+              {slider(RIPPLE)}
+              {slider(SPLASH)}
+              {section('Жизнь в воде (бета)')}
         <Select
           key="bubbles"
           label="Пузырьки: "
@@ -1450,7 +1522,14 @@ export const register: Register = on => {
           onSelect={v => void change({ kelp: Number(v) })}
         />
 
-        {section('Дождь (бета)')}
+            </Box>,
+          )}
+
+        {tab === 'rain' &&
+          card(
+            'rain',
+            undefined,
+            <Box key="rain-tab" flexDirection="column" gap={1}>
         <Select
           key="rain"
           label="По бокам от текста: "
@@ -1478,7 +1557,11 @@ export const register: Register = on => {
             />
             {slider(DENSITY)}
             {colorRow(partOf('drops'))}
-            <Text key="rain-hits">От капель</Text>
+          </Box>
+        )}
+        {now.knobs.rain >= 0.5 && (
+          <Box key="rain-hits-box" flexDirection="column" gap={1}>
+            {section('Когда капля падает')}
             <Select
               key="rain-splash"
               label="Брызги: "
@@ -1507,7 +1590,14 @@ export const register: Register = on => {
           </Box>
         )}
 
-        {section('Символы')}
+            </Box>,
+          )}
+
+        {tab === 'glyphs' &&
+          card(
+            'glyphs',
+            undefined,
+            <Box key="glyphs-box" flexDirection="column" gap={1}>
         <Select
           key="style"
           label="Вид: "
@@ -1521,30 +1611,9 @@ export const register: Register = on => {
         {slider(BRIGHT)}
         {slider(SHADE)}
 
-        <Button
-          key="advanced"
-          label={now.advanced ? 'Дополнительно ▾' : 'Дополнительно ▸'}
-          onPress={() => void apply(old => ({ ...old, advanced: !old.advanced }))}
-        />
-        {now.advanced && (
-          <Box key="advanced-box" flexDirection="column" gap={1}>
-            <Select
-              key="glass"
-              label="Вода: "
-              value={String(glass)}
-              options={[
-                { value: '0', label: 'символами' },
-                { value: '1', label: 'как стекло' },
-              ]}
-              onSelect={v => void change({ mode: sharks + 3 * Number(v) })}
-            />
-            {slider(RIPPLE)}
-            {slider(SPLASH)}
-            {slider(PACE)}
-            {slider(GLINT)}
-            {slider(LIGHT)}
-          </Box>
-        )}
+              {slider(PACE)}
+            </Box>,
+          )}
       </Box>
     )
   })
