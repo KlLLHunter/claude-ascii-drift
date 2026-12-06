@@ -23,6 +23,9 @@ export type Knobs = {
   // along their edge, 1 as first drawn
   glow: number
   rim: number
+  // 1 when the second shark has colours of its own (shark2, tail2), 0 when it
+  // takes the first one's
+  pair: number
   // 0 the cells draw glyphs, 1 solid blocks
   style: number
   // 0 or 1: the rising bubbles, the kelp on the floor
@@ -32,7 +35,8 @@ export type Knobs = {
 
 // The parts a colour is picked for: the page, the field's glyphs, the sharks
 // and the light (foam, flash, the pool on the page).
-export type Part = 'page' | 'glyph' | 'shark' | 'tail' | 'light'
+// shark2 and tail2: the second shark's, when the sharks are coloured apart
+export type Part = 'page' | 'glyph' | 'shark' | 'tail' | 'light' | 'shark2' | 'tail2'
 
 // Colours picked by hand, as #rrggbb; a part left out takes its template's
 // (the tail: no shading, the sharks' colour to the tip). Versions before 0.7.1

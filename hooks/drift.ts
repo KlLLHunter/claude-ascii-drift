@@ -110,10 +110,9 @@ const REF_FULL = 177
 // form: (sharks * 13 + pace quarters) * 26 + swim tenths. sharks: how many
 // swim (0 to 2); pace (0 to 3): how fast the field's glyphs change; swim (0 to
 // 2.5): how fast the sharks swim, 1 as the routes were made.
-// tone: (shade tenths * 11 + sheen tenths) * 8 + slot. shade (0 to 1): how
-// calm the page is kept under the text; sheen (0 to 1): how much of the
-// prism's colours ripple over the sharks; slot: which entry of `paint` the
-// live colour is for (see paint).
+// tone: shade tenths * 16 + slot. shade (0 to 1): how calm the page is kept
+// under the text; slot: which entry of `paint` the live colour is for (see
+// paint).
 // waves: bubbles * 441 + ripple tenths * 21 + splash tenths. ripple: how
 // much a moving cursor stirs the water; splash: how big a press is. Each 0
 // to 2. bubbles (0 or 1): rising bubbles.
@@ -135,7 +134,7 @@ const REF_FULL = 177
 // (see swatch 7): a change there restarts the shader, which suits them.
 const knob = values({
   form: [0, 1013],
-  tone: [0, 967],
+  tone: [0, 175],
   waves: [0, 881],
   lamp: [0, 440],
   shape: [0, 881],
@@ -161,18 +160,11 @@ function knobPace(): number {
 function knobSwim(): number {
   return low(formAll(), 26) / 10
 }
-// shade and sheen: tone without its slot
-function toneMix(): number {
-  return high(floor(knob.tone + 0.5), 8)
-}
 function knobShade(): number {
-  return high(toneMix(), 11) / 10
-}
-function knobSheen(): number {
-  return low(toneMix(), 11) / 10
+  return high(floor(knob.tone + 0.5), 16) / 10
 }
 function knobSlot(): number {
-  return low(floor(knob.tone + 0.5), 8)
+  return low(floor(knob.tone + 0.5), 16)
 }
 // waves and shape: a switch * 441 + the parts below
 function wavesAll(): number {
@@ -287,15 +279,17 @@ function ink(q: vec2, local: vec2, solid: number): number {
 // the page, 1 the glyphs, 2 the sharks' heads, 3 their tails, 4 the light;
 // then the sharks' knobs, a number 0 to 1 in each channel: 5 where the
 // shading to the tail starts and ends along the shark and half their
-// brightness, 6 half their light rim; then 7 the switches (see switches). The
-// field's glyphs are kept off these cells.
+// brightness, 6 half their light rim, how much of the prism's colours ripple
+// over them (sheen) and 1 when the second shark has colours of its own; then
+// 7 the second shark's head and 8 its tail; then 9 the switches (see
+// switches). The field's glyphs are kept off these cells.
 // The atlas is drawn anew only when the look changes as a whole: a new atlas
 // restarts the shader, every buffer cleared and the sharks set off afresh.
 // What changes in the pane comes as the live colour in `values` instead, and
 // `paint` keeps it.
 const SWATCH_COL = 92
 const SWATCH_ROW = 21
-const SWATCH_COUNT = 8
+const SWATCH_COUNT = 10
 function swatch(i: number): vec3 {
   const c = scene.sample(atlasUv(vec2((SWATCH_COL + i + 0.5) * ACW, (SWATCH_ROW + 0.5) * ACH)))
   return vec3(c.r, c.g, c.b)
@@ -305,7 +299,7 @@ function swatch(i: number): vec3 {
 // when the cells draw solid blocks instead of glyphs. In the atlas as 255 or 0,
 // the palette times 40.
 function switches(): vec3 {
-  const c = swatch(7)
+  const c = swatch(9)
   return vec3(step(0.5, c.x), floor(c.y * 255 / 40 + 0.5), step(0.5, c.z))
 }
 
@@ -763,12 +757,12 @@ const mail: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
 })
 
 // The colours and the sharks' knobs as changed in the pane since the atlas was
-// drawn: x is the entry, as the swatches (0 to 6); rgb the live colour last
+// drawn: x is the entry, as the swatches (0 to 8); rgb the live colour last
 // kept for it, w 1 once one was. While the slot holds still, the live colour
 // is kept for its entry each frame; an entry with none takes its swatch. The
 // buffer starts empty, and empties when the shader restarts, as the atlas is
 // drawn anew: then every entry is its swatch again.
-const paint: Buffer = buffer({ size: [8, 1], float: 32, filter: 'nearest' }, p => {
+const paint: Buffer = buffer({ size: [9, 1], float: 32, filter: 'nearest' }, p => {
   const i = p.cell.x
   const was = paint.at(vec2(i, 0))
   const take = step(3, mail.at(vec2(0, 0)).y) * (1 - step(0.5, abs(knobSlot() - i)))
@@ -991,8 +985,10 @@ export default shader({
       const base = painted(0)
       const glyphTint = painted(1)
       // the sharks' colour, shading into the tail's from head to tail
-      const sharkHead = painted(2)
-      const sharkTail = painted(3)
+      // the second shark in colours of its own, when it has them
+      const ownPair = step(0.5, painted(6).z) * second
+      const sharkHead = vec3(mix(painted(2), painted(7), ownPair))
+      const sharkTail = vec3(mix(painted(3), painted(8), ownPair))
       const along = clamp((240 - su / sc) / 640, 0, 1)
       const shadeFrom = min(sharkKnobs.x, 0.95)
       const sharkTint = vec3(mix(sharkHead, sharkTail, smoothstep(shadeFrom, max(sharkKnobs.y, shadeFrom + 0.02), along)))
@@ -1029,7 +1025,7 @@ export default shader({
       )
       const steel = vec3(mix(sharkTint, vec3(0.6, 0.68, 0.82), light))
       const ridge = 1 - smoothstep(0, 70 * sc, abs(v)) * 0.35
-      const skin = vec3(mix(steel, sheen, knobSheen()) * ridge * 1.2 * sharkKnobs.z * 2)
+      const skin = vec3(mix(steel, sheen, painted(6).y) * ridge * 1.2 * sharkKnobs.z * 2)
 
       const lit = vec3(skin * (1 + 0.45 * rim * rimKnob))
       // water glyphs: the field's own colour in the troughs to foam on the crests

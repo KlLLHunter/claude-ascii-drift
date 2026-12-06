@@ -14,7 +14,7 @@ type Look = {
   mode: 'dark' | 'light'
   accent: string
   anchors: Record<string, string>
-  colors: Record<Exclude<Part, 'tail'>, string>
+  colors: Record<'page' | 'glyph' | 'shark' | 'light', string>
   knobs: Knobs
 }
 
@@ -35,6 +35,7 @@ const BASE: Knobs = {
   tailTo: 0.9,
   glow: 1,
   rim: 1,
+  pair: 0,
   style: 0,
   bubbles: 0,
   kelp: 0,
@@ -160,6 +161,8 @@ const PARTS: PartInfo[] = [
   { key: 'light', label: 'Свет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
   { key: 'shark', label: 'Цвет', unset: 'как в шаблоне', reset: 'Как в шаблоне' },
   { key: 'tail', label: 'Хвост', unset: 'как голова', reset: 'Без перехода' },
+  { key: 'shark2', label: 'Цвет', unset: 'как у первой', reset: 'Как у первой' },
+  { key: 'tail2', label: 'Хвост', unset: 'как у первой', reset: 'Как у первой' },
 ]
 const partOf = (key: Part) => PARTS.find(p => p.key === key)!
 
@@ -184,15 +187,17 @@ const hsl = (h: number, s: number, l: number) => {
 // and a picked shark colour at the lightness knob `sharkLight` (the tail at
 // that up to 0.6). Kept settings and presets with such numbers are turned
 // into the very colours they drew.
-type Legacy = Partial<Record<Part, number>>
-const STRIP: Record<'dark' | 'light', Record<Part, [number, number]>> = {
+type OldPart = 'page' | 'glyph' | 'shark' | 'tail' | 'light'
+const OLD_PARTS: OldPart[] = ['page', 'glyph', 'shark', 'tail', 'light']
+type Legacy = Partial<Record<OldPart, number>>
+const STRIP: Record<'dark' | 'light', Record<OldPart, [number, number]>> = {
   dark: { page: [0.35, 0.06], glyph: [0.3, 0.45], shark: [0.55, 0.7], tail: [0.8, 0.6], light: [0.85, 0.83] },
   light: { page: [0.3, 0.93], glyph: [0.3, 0.32], shark: [0.45, 0.24], tail: [0.6, 0.3], light: [0.55, 0.26] },
 }
-const huesOf = (part: Part) => (part === 'page' ? 8 : 28)
-const isLegacy = (part: Part, c: unknown): c is number =>
+const huesOf = (part: OldPart) => (part === 'page' ? 8 : 28)
+const isLegacy = (part: OldPart, c: unknown): c is number =>
   typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= huesOf(part) + 1
-const legacyColour = (mode: 'dark' | 'light', part: Part, i: number, l?: number) => {
+const legacyColour = (mode: 'dark' | 'light', part: OldPart, i: number, l?: number) => {
   const [sat, light] = STRIP[mode][part]
   const hues = huesOf(part)
   return i > hues ? hsl(0, 0, l ?? light) : hsl((i - 1) / hues, sat, l ?? light)
@@ -201,7 +206,7 @@ const legacyOf = (mode: 'dark' | 'light', c: Legacy, sharkLight: number): Colors
   const lift = c.shark !== undefined && sharkLight >= 0.05 ? sharkLight : undefined
   const out: Colors = {}
 
-  for (const { key } of PARTS) {
+  for (const key of OLD_PARTS) {
     const i = c[key]
 
     if (i !== undefined) {
@@ -244,7 +249,7 @@ const colorsOf = (v: unknown, mode: 'dark' | 'light', knobs: unknown): Colors =>
 
     if (hex !== undefined) {
       out[key] = hex
-    } else if (isLegacy(key, c)) {
+    } else if (key !== 'shark2' && key !== 'tail2' && isLegacy(key, c)) {
       legacy[key] = c
     }
   }
@@ -255,10 +260,17 @@ const colorsOf = (v: unknown, mode: 'dark' | 'light', knobs: unknown): Colors =>
 }
 
 // each part's colour as drawn: picked, or the template's; the tail, unpicked,
-// is the sharks' colour, so they do not shade
+// is the sharks' colour, so they do not shade. The second shark's, unpicked,
+// are the first one's; its tail, unpicked under a head of its own, is that
+// head's.
 const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string> => {
   const look = lookOf(s.look)
-  const out: Record<Part, string> = { ...look.colors, tail: look.colors.shark }
+  const out: Record<Part, string> = {
+    ...look.colors,
+    tail: look.colors.shark,
+    shark2: look.colors.shark,
+    tail2: look.colors.shark,
+  }
 
   for (const { key } of PARTS) {
     const hex = s.colors[key]
@@ -269,6 +281,12 @@ const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string
   }
   if (s.colors.tail === undefined) {
     out.tail = out.shark
+  }
+  if (s.colors.shark2 === undefined) {
+    out.shark2 = out.shark
+  }
+  if (s.colors.tail2 === undefined) {
+    out.tail2 = s.colors.shark2 === undefined ? out.tail : out.shark2
   }
   return out
 }
@@ -290,28 +308,32 @@ const SWATCH_ROW = 21
 // it: whole cells showed as a row of coloured blocks while the shader loads,
 // when the app shows the atlas as it is. Some 3 pixels on screen at least.
 const SWATCH_SIZE = 6
-const SWATCHES: Part[] = ['page', 'glyph', 'shark', 'tail', 'light']
-// the entries past the colours: the sharks' shading and brightness, their rim
+// each part's entry; 5 and 6 are the sharks' knobs: their shading and
+// brightness, and their rim, sheen and whether the second has its own colours
+const SLOTS: Record<Part, number> = { page: 0, glyph: 1, shark: 2, tail: 3, light: 4, shark2: 7, tail2: 8 }
 const SLOT_SHADING = 5
 const SLOT_RIM = 6
-const slotOfPart = (part: Part) => SWATCHES.indexOf(part)
+const ENTRIES = 9
+const slotOfPart = (part: Part) => SLOTS[part]
 const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
 // entry `slot` as three numbers 0 to 1, as its swatch holds it
 const liveOf = (s: DriftSettings, slot: number): number[] => {
   const k = s.knobs
-  const part = SWATCHES[slot]
+  const part = PARTS.find(p => SLOTS[p.key] === slot)
 
   if (part !== undefined) {
-    return rgbOf(paintOf(s)[part])
+    return rgbOf(paintOf(s)[part.key])
   }
-  return slot === SLOT_SHADING ? [k.tailFrom, k.tailTo, k.glow / 2] : [k.rim / 2, 0, 0]
+  return slot === SLOT_SHADING
+    ? [k.tailFrom, k.tailTo, k.glow / 2]
+    : [k.rim / 2, k.sheen, k.pair >= 0.5 ? 1 : 0]
 }
 // the switches the atlas carries: glass water, the palette, blocks
 const atlasKey = (s: DriftSettings) =>
   `${s.knobs.mode >= 3 ? 'ff' : '00'}${hex2((s.knobs.palette * 40) / 255)}${s.knobs.style >= 0.5 ? 'ff' : '00'}`
 const swatchesOf = (s: DriftSettings) => {
   const fills = [
-    ...[0, 1, 2, 3, 4, SLOT_SHADING, SLOT_RIM].map(slot => `#${liveOf(s, slot).map(hex2).join('')}`),
+    ...Array.from({ length: ENTRIES }, (_, slot) => `#${liveOf(s, slot).map(hex2).join('')}`),
     `#${atlasKey(s)}`,
   ]
   return fills
@@ -479,7 +501,7 @@ const packed = (s: DriftSettings, slot: number) => {
   const [liveR = 0, liveG = 0, liveB = 0] = liveOf(s, slot)
   return {
   form: ((k.mode % 3) * 13 + tenths(k.pace * 4, 12)) * 26 + tenths(k.swim * 10, 25),
-  tone: (tenths(k.shade * 10, 10) * 11 + tenths(k.sheen * 10, 10)) * 8 + slot,
+  tone: tenths(k.shade * 10, 10) * 16 + slot,
   // the on/off switches ride on the top of waves and shape (see drift.ts)
   waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
@@ -563,7 +585,7 @@ const aim = ($: Parameters<typeof update>[0], to: number) => update($, slot, () 
 const aimKnob = async ($: Parameters<typeof update>[0], key: keyof Knobs) => {
   if (key === 'tailFrom' || key === 'tailTo' || key === 'glow') {
     await aim($, SLOT_SHADING)
-  } else if (key === 'rim') {
+  } else if (key === 'rim' || key === 'sheen' || key === 'pair') {
     await aim($, SLOT_RIM)
   }
 }
@@ -1142,10 +1164,12 @@ export const register: Register = on => {
     }
 
     // where the sharks shade from head to tail, drawn in their colours
+    // the second shark coloured apart: two of them, and the switch on
+    const paired = sharks === 2 && now.knobs.pair >= 0.5
     const tailRange =
-      now.colors.tail === undefined ? undefined : (
+      now.colors.tail === undefined && !(paired && now.colors.tail2 !== undefined) ? undefined : (
         <Box key="tail-range" flexDirection="column">
-          <Text>Переход: от головы к хвосту</Text>
+          <Text>{paired ? 'Переход у обеих: от головы к хвосту' : 'Переход: от головы к хвосту'}</Text>
           {Client !== undefined ? (
             <Client
               key="range-tail"
@@ -1272,8 +1296,24 @@ export const register: Register = on => {
           onSelect={v => void change({ mode: Number(v) + 3 * glass })}
         />
         {slider(SWIM)}
+        {sharks === 2 && (
+          <Select
+            key="pair"
+            label="Цвета: "
+            value={String(now.knobs.pair >= 0.5 ? 1 : 0)}
+            options={[
+              { value: '0', label: 'одни на двоих' },
+              { value: '1', label: 'у каждой свои' },
+            ]}
+            onSelect={v => void change({ pair: Number(v) })}
+          />
+        )}
+        {paired && <Text key="first-shark">Первая акула</Text>}
         {colorRow(partOf('shark'))}
         {colorRow(partOf('tail'))}
+        {paired && <Text key="second-shark">Вторая акула</Text>}
+        {paired && colorRow(partOf('shark2'))}
+        {paired && colorRow(partOf('tail2'))}
         {tailRange}
         <Button
           key="shark-more"
