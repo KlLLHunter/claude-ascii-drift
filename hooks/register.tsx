@@ -513,19 +513,19 @@ const GLOW = dial('glow', 'Яркость', 0.5, 1.5, 0.05)
 const RIM = dial('rim', 'Светлый край', 0, 2, 0.1)
 const SHEEN = dial('sheen', 'Переливы', 0, 1, 0.1)
 const BRIGHT = dial('bright', 'Яркость', 0.5, 1.5, 0.05)
-const SHADE = dial('shade', 'Приглушение под текстом', 0, 1, 0.1)
-const OUTLINE = dial('outline', 'Тёмный контур вокруг', 0, 2, 0.1)
-const RIPPLE = dial('ripple', 'Рябь от курсора', 0, 2, 0.1)
-const SPLASH = dial('splash', 'Всплеск от клика', 0, 2, 0.1)
-const PACE = dial('pace', 'Скорость смены символов', 0, 3, 0.25)
+const SHADE = dial('shade', 'Под текстом', 0, 1, 0.1)
+const OUTLINE = dial('outline', 'Контур', 0, 2, 0.1)
+const RIPPLE = dial('ripple', 'Рябь курсора', 0, 2, 0.1)
+const SPLASH = dial('splash', 'Всплеск клика', 0, 2, 0.1)
+const PACE = dial('pace', 'Смена символов', 0, 3, 0.25)
 const GLINT = dial('glint', 'Радужный блик', 0, 1, 0.05)
 const LIGHT = dial('light', 'Сила света', 0, 2, 0.1)
-const DENSITY = dial('rainDensity', 'Густота, капель в секунду', 4, 60, 1)
+const DENSITY = dial('rainDensity', 'Густота', 4, 60, 1)
 const LEAN = dial('rainLean', 'Наклон', -1, 1, 0.1)
-const LENGTH = dial('rainLength', 'Длина струй, 0 — только капли', 0, 6, 1)
-const RING_SIZE = dial('ringSize', 'Размер колец, 0 — без колец', 0, 120, 2)
-const RING_TIME = dial('ringTime', 'Сколько живёт кольцо', 0.15, 0.8, 0.05)
-const STIR = dial('rainStir', 'Волны по воде от капель', 0, 1, 0.05)
+const LENGTH = dial('rainLength', 'Длина струй', 0, 6, 1)
+const RING_SIZE = dial('ringSize', 'Размер колец', 0, 120, 2)
+const RING_TIME = dial('ringTime', 'Жизнь колец', 0.15, 0.8, 0.05)
+const STIR = dial('rainStir', 'Волны от капель', 0, 1, 0.05)
 const DIALS = [
   SWIM, GLOW, RIM, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT,
   DENSITY, LEAN, LENGTH, RING_SIZE, RING_TIME, STIR,
@@ -553,6 +553,8 @@ const TABS = [
   { id: 'glyphs', label: 'Символы' },
 ] as const
 
+// how wide the column of names beside the controls is
+const LABEL_COLUMNS = 15
 // how wide a slider is, in columns, and a colour picker
 const COLUMNS = 24
 const PICKER_COLUMNS = 28
@@ -1147,40 +1149,47 @@ export const register: Register = on => {
         ? { fill: look.accent, rest: '#34343e', knob: '#f2f2f5' }
         : { fill: look.accent, rest: '#c9ccd4', knob: '#1d2230' }
 
-    const shownValue = (d: Dial) => {
-      const v = now.knobs[d.key]
-      return d.step >= 1 ? String(Math.round(v)) : String(Math.round(v * 100) / 100)
-    }
-    const slider = (d: Dial) => (
-      <Box key={`dial-${d.key}`} flexDirection="column">
-        <Box flexDirection="row" gap={1}>
-          <Text>{d.label}</Text>
-          <Text dimColor>{shownValue(d)}</Text>
+    const field = (key: string, label: string, control: RenderChildren) => (
+      <Box key={`field-${key}`} flexDirection="row" alignItems="center" gap={1}>
+        <Box width={LABEL_COLUMNS} flexShrink={0}>
+          <Text dimColor>{label}</Text>
         </Box>
-        <Box flexDirection="row" gap={1}>
-          <Button
-            key={`${d.key}-down`}
-            label="−"
-            onPress={() => change({ [d.key]: clampTo(d, now.knobs[d.key] - d.step) })}
-          />
-          {Client !== undefined ? (
-            <Client
-              key={`slider-${d.key}`}
-              module="./slider.tsx"
-              props={{ value: now.knobs[d.key], low: d.low, high: d.high, step: d.step, ...sliderColours }}
-              width={COLUMNS}
-              height={2}
-            />
-          ) : (
-            <Text>{now.knobs[d.key].toFixed(2)}</Text>
-          )}
-          <Button
-            key={`${d.key}-up`}
-            label="+"
-            onPress={() => change({ [d.key]: clampTo(d, now.knobs[d.key] + d.step) })}
-          />
-        </Box>
+        {control}
       </Box>
+    )
+    // a slider beside its name; where the surface draws none, − and + about
+    // the value
+    const slider = (d: Dial) =>
+      field(
+        `dial-${d.key}`,
+        d.label,
+        Client !== undefined ? (
+          <Client
+            key={`slider-${d.key}`}
+            module="./slider.tsx"
+            props={{ value: now.knobs[d.key], low: d.low, high: d.high, step: d.step, ...sliderColours }}
+            width={COLUMNS}
+            height={2}
+          />
+        ) : (
+          <Box key={`steps-${d.key}`} flexDirection="row" gap={1} alignItems="center">
+            <Button
+              key={`${d.key}-down`}
+              label="−"
+              onPress={() => change({ [d.key]: clampTo(d, now.knobs[d.key] - d.step) })}
+            />
+            <Text>{now.knobs[d.key].toFixed(d.step >= 1 ? 0 : 2)}</Text>
+            <Button
+              key={`${d.key}-up`}
+              label="+"
+              onPress={() => change({ [d.key]: clampTo(d, now.knobs[d.key] + d.step) })}
+            />
+          </Box>
+        ),
+      )
+    // a fold of the rarer knobs, drawn quiet
+    const more = (key: string, isOpen: boolean, onPress: () => void) => (
+      <Button key={key} plain dimColor label={isOpen ? 'Скрыть ▴' : 'Ещё настройки ▾'} onPress={onPress} />
     )
 
     // back to the template's colour for one part
@@ -1214,23 +1223,30 @@ export const register: Register = on => {
       const isOpen = shownNow.open === part.key
       return (
         <Box key={`part-${part.key}`} flexDirection="column" gap={1}>
-          <Box flexDirection="row" gap={1} alignItems="center">
-            <Button
-              key={`open-${part.key}`}
-              label={`${part.label} ${isOpen ? '▾' : '▸'}`}
-              onPress={() => {
-                // the live colour is aimed at the part as its picker opens, so
-                // the first drag shows at once
-                if (!isOpen) {
-                  void aim($, slotOfPart(part.key))
-                }
-                void unfold({ open: isOpen ? '' : part.key })
-              }}
-            />
-            <Text backgroundColor={hex}>{'    '}</Text>
-            <Text dimColor>{isSet ? hex : `${hex}, ${part.unset}`}</Text>
-            {isSet && <Button key={`own-${part.key}`} label={part.reset} onPress={() => void ownColour(part.key)} />}
-          </Box>
+          {field(
+            `colour-${part.key}`,
+            part.label,
+            <Box key={`colour-row-${part.key}`} flexDirection="row" gap={1} alignItems="center">
+              <Button
+                key={`open-${part.key}`}
+                plain
+                onPress={() => {
+                  // the live colour is aimed at the part as its picker opens, so
+                  // the first drag shows at once
+                  if (!isOpen) {
+                    void aim($, slotOfPart(part.key))
+                  }
+                  void unfold({ open: isOpen ? '' : part.key })
+                }}
+              >
+                <Text backgroundColor={hex}>{'    '}</Text> <Text>{hex}</Text>
+                {isSet ? '' : <Text dimColor>{` · ${part.unset}`}</Text>}
+              </Button>
+              {isSet && (
+                <Button key={`own-${part.key}`} plain dimColor label={`↺ ${part.reset.toLowerCase()}`} onPress={() => void ownColour(part.key)} />
+              )}
+            </Box>,
+          )}
           {isOpen && Client !== undefined && (
             <Client
               key={`picker-${part.key}`}
@@ -1356,6 +1372,7 @@ export const register: Register = on => {
           )}
           <Button
             key="save-new"
+            variant={changed && preset === undefined ? 'primary' : undefined}
             label={changed || preset === undefined ? 'Сохранить как новый' : 'Копия'}
             onPress={() => void open('new')}
           />
@@ -1373,9 +1390,9 @@ export const register: Register = on => {
       <Box flexDirection="column" gap={1}>
         {card(
           'look',
-          'Тема',
+          undefined,
           <Box key="look-box" flexDirection="column" gap={1}>
-            <Select
+            {field('look', 'Тема', <Select
               key="look"
               label=""
               value={preset !== undefined ? `p:${preset.name}` : ready !== undefined ? `r:${ready.name}` : `t:${look.id}`}
@@ -1385,7 +1402,7 @@ export const register: Register = on => {
                 ...now.presets.map(p => ({ value: `p:${p.name}`, label: `Мой: ${p.name}` })),
               ]}
               onSelect={value => void pick(value)}
-            />
+            />)}
             <Text dimColor>{changed ? `${status}, изменена, не сохранено` : status}</Text>
             {naming ?? actions}
             <Text key="scope-now" dimColor>
@@ -1394,12 +1411,12 @@ export const register: Register = on => {
             </Text>
             <Box key="scope" flexDirection="row" flexWrap="wrap" gap={1}>
               {(where === 'own' || others > 0) && (
-                <Button key="to-all" label="Во всех сессиях" onPress={() => void spread($, now, 'all')} />
+                <Button key="to-all" plain dimColor label="Во всех сессиях" onPress={() => void spread($, now, 'all')} />
               )}
               {where === 'own' && (
-                <Button key="to-free" label="Где нет своей" onPress={() => void spread($, now, 'free')} />
+                <Button key="to-free" plain dimColor label="Где нет своей" onPress={() => void spread($, now, 'free')} />
               )}
-              {where === 'own' && <Button key="rejoin" label="Вернуть общую" onPress={() => void rejoin($)} />}
+              {where === 'own' && <Button key="rejoin" plain dimColor label="Вернуть общую" onPress={() => void rejoin($)} />}
             </Box>
 
           </Box>,
@@ -1435,9 +1452,8 @@ export const register: Register = on => {
             'sharks',
             undefined,
             <Box key="sharks-box" flexDirection="column" gap={1}>
-        <Select
+        {field('sel-sharks', 'Сколько', <Select
           key="sharks"
-          label="Сколько: "
           value={String(sharks)}
           options={[
             { value: '0', label: 'нет' },
@@ -1445,32 +1461,27 @@ export const register: Register = on => {
             { value: '2', label: 'две' },
           ]}
           onSelect={v => void change({ mode: Number(v) + 3 * glass })}
-        />
+        />)}
         {slider(SWIM)}
         {sharks === 2 && (
-          <Select
+          field('sel-pair', 'Цвета', <Select
             key="pair"
-            label="Цвета: "
             value={String(now.knobs.pair >= 0.5 ? 1 : 0)}
             options={[
               { value: '0', label: 'одни на двоих' },
               { value: '1', label: 'у каждой свои' },
             ]}
             onSelect={v => void change({ pair: Number(v) })}
-          />
+          />)
         )}
-        {paired && <Text key="first-shark">Первая акула</Text>}
+        {paired && section('Первая акула')}
         {colorRow(partOf('shark'))}
         {colorRow(partOf('tail'))}
-        {paired && <Text key="second-shark">Вторая акула</Text>}
+        {paired && section('Вторая акула')}
         {paired && colorRow(partOf('shark2'))}
         {paired && colorRow(partOf('tail2'))}
         {tailRange}
-        <Button
-          key="shark-more"
-          label={shownNow.sharkMore ? 'Ещё ▾' : 'Ещё ▸'}
-          onPress={() => void unfold({ sharkMore: !shownNow.sharkMore })}
-        />
+        {more('shark-more', shownNow.sharkMore, () => void unfold({ sharkMore: !shownNow.sharkMore }))}
         {shownNow.sharkMore && (
           <Box key="shark-more-box" flexDirection="column" gap={1}>
             {slider(GLOW)}
@@ -1488,39 +1499,36 @@ export const register: Register = on => {
             'water',
             undefined,
             <Box key="water-box" flexDirection="column" gap={1}>
-            <Select
+            {field('sel-glass', 'Вода', <Select
               key="glass"
-              label="Вода: "
               value={String(glass)}
               options={[
                 { value: '0', label: 'символами' },
                 { value: '1', label: 'как стекло' },
               ]}
               onSelect={v => void change({ mode: sharks + 3 * Number(v) })}
-            />
+            />)}
               {slider(RIPPLE)}
               {slider(SPLASH)}
               {section('Жизнь в воде (бета)')}
-        <Select
+        {field('sel-bubbles', 'Пузырьки', <Select
           key="bubbles"
-          label="Пузырьки: "
           value={String(now.knobs.bubbles >= 0.5 ? 1 : 0)}
           options={[
             { value: '0', label: 'нет' },
             { value: '1', label: 'поднимаются' },
           ]}
           onSelect={v => void change({ bubbles: Number(v) })}
-        />
-        <Select
+        />)}
+        {field('sel-kelp', 'Водоросли', <Select
           key="kelp"
-          label="Водоросли: "
           value={String(now.knobs.kelp >= 0.5 ? 1 : 0)}
           options={[
             { value: '0', label: 'нет' },
             { value: '1', label: 'качаются на дне' },
           ]}
           onSelect={v => void change({ kelp: Number(v) })}
-        />
+        />)}
 
             </Box>,
           )}
@@ -1530,21 +1538,19 @@ export const register: Register = on => {
             'rain',
             undefined,
             <Box key="rain-tab" flexDirection="column" gap={1}>
-        <Select
+        {field('sel-rain', 'По бокам от текста', <Select
           key="rain"
-          label="По бокам от текста: "
           value={String(now.knobs.rain >= 0.5 ? 1 : 0)}
           options={[
             { value: '0', label: 'нет' },
             { value: '1', label: 'идёт' },
           ]}
           onSelect={v => void change({ rain: Number(v) })}
-        />
+        />)}
         {now.knobs.rain >= 0.5 && (
           <Box key="rain-box" flexDirection="column" gap={1}>
-            <Select
+            {field('sel-rain-kind', 'Вид', <Select
               key="rain-kind"
-              label="Вид: "
               value={rainKind}
               options={[
                 { value: 'right', label: 'косой /' },
@@ -1554,7 +1560,7 @@ export const register: Register = on => {
                 ...(rainKind === 'own' ? [{ value: 'own', label: 'свой наклон' }] : []),
               ]}
               onSelect={v => void pickRainKind(v)}
-            />
+            />)}
             {slider(DENSITY)}
             {colorRow(partOf('drops'))}
           </Box>
@@ -1562,24 +1568,19 @@ export const register: Register = on => {
         {now.knobs.rain >= 0.5 && (
           <Box key="rain-hits-box" flexDirection="column" gap={1}>
             {section('Когда капля падает')}
-            <Select
+            {field('sel-rain-splash', 'Брызги', <Select
               key="rain-splash"
-              label="Брызги: "
               value={String(now.knobs.rainSplash >= 0.5 ? 1 : 0)}
               options={[
                 { value: '1', label: 'есть' },
                 { value: '0', label: 'нет' },
               ]}
               onSelect={v => void change({ rainSplash: Number(v) })}
-            />
+            />)}
             {slider(RING_SIZE)}
             {slider(RING_TIME)}
             {colorRow(partOf('rings'))}
-            <Button
-              key="rain-more"
-              label={shownNow.rainMore === true ? 'Ещё ▾' : 'Ещё ▸'}
-              onPress={() => void unfold({ rainMore: shownNow.rainMore !== true })}
-            />
+            {more('rain-more', shownNow.rainMore === true, () => void unfold({ rainMore: shownNow.rainMore !== true }))}
             {shownNow.rainMore === true && (
               <Box key="rain-more-box" flexDirection="column" gap={1}>
                 {slider(LEAN)}
@@ -1598,16 +1599,15 @@ export const register: Register = on => {
             'glyphs',
             undefined,
             <Box key="glyphs-box" flexDirection="column" gap={1}>
-        <Select
+        {field('sel-style', 'Вид', <Select
           key="style"
-          label="Вид: "
           value={String(now.knobs.style >= 0.5 ? 1 : 0)}
           options={[
             { value: '0', label: 'символы' },
             { value: '1', label: 'блоки' },
           ]}
           onSelect={v => void change({ style: Number(v) })}
-        />
+        />)}
         {slider(BRIGHT)}
         {slider(SHADE)}
 

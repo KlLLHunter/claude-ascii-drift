@@ -92,7 +92,7 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
         </Text>
       </Box>
       <Box position="absolute" left={columns - LABEL} top={mid - 0.5} width={LABEL} height={1} justifyContent="flex-end">
-        <Text>{shown.toFixed(2)}</Text>
+        <Text dimColor>{shown.toFixed(props.step >= 1 ? 0 : Math.abs(props.step * 10 - Math.round(props.step * 10)) < 1e-6 ? 1 : 2)}</Text>
       </Box>
     </Box>
   )
