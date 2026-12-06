@@ -18,6 +18,10 @@ export type Knobs = {
   sharkLight: number
   // 0 the cells draw glyphs, 1 solid blocks
   style: number
+  // 0 or 1: the small fish, the rising bubbles, the kelp on the floor
+  fish: number
+  bubbles: number
+  kelp: number
 }
 
 // The parts a colour is picked for: the page, the field's glyphs, the sharks
