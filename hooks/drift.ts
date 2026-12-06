@@ -1022,6 +1022,7 @@ export default shader({
       let rainGroup = 0
       let rainA = 0
       let rainRinged = 0
+      let ringGlow = 0
       for (const j of range(0, RAIN_PAST + RAIN_AHEAD)) {
         const drop = rainDue - (RAIN_PAST - 1) + j
         const toGo = drop / rainPer - time
@@ -1045,20 +1046,21 @@ export default shader({
           step(1, reach) * step(SPLASH_FOR * 0.6 * rainSplashes(), since) * (1 - step(ringLasts, since)) *
           (1 - atLand * rainSplashes()) *
           (1 - step(cellW * 0.6, abs(length(off) - (startR + spread * (reach - startR)))))
-        const hit = max(max(streak, splash), ring) * (1 - rainHit)
+        // a ring keeps the glyphs it passes over and lights them in its
+        // colour (see useRing): a glyph of its own, smaller than the field's,
+        // drew the ring darker than the water round it
+        ringGlow = max(ringGlow, ring * (1 - spread * spread))
+        const hit = max(streak, splash) * (1 - rainHit)
         rainHit = max(rainHit, hit)
         // | straight, / leaning right, \ leaning left
         const streakGroup = mix(mix(6, 7, step(0.3, lean)), 8, step(lean, -0.3))
-        rainGroup = mix(rainGroup, mix(mix(streakGroup, 2, ring), mix(4, 2, step(SPLASH_FOR * 0.5, since)), splash), hit)
-        rainA = mix(
-          rainA,
-          mix(mix(0.75 - 0.35 * clamp(above / max(streakRows, 1), 0, 1), 0.7 * (1 - spread), ring), 0.8, splash),
-          hit,
-        )
-        rainRinged = mix(rainRinged, max(ring, splash), hit)
+        rainGroup = mix(rainGroup, mix(streakGroup, mix(4, 2, step(SPLASH_FOR * 0.5, since)), splash), hit)
+        rainA = mix(rainA, mix(1 - 0.4 * clamp(above / max(streakRows, 1), 0, 1), 1, splash), hit)
+        rainRinged = mix(rainRinged, splash, hit)
       }
       // none in the chat column, none over a shark
       const useRain = rainHit * rainOn() * (1 - step(0.5, body))
+      const useRing = ringGlow * rainOn() * (1 - step(0.5, body)) * (1 - useRain)
 
       // which of them this cell shows: rain over a bubble over kelp, none
       // while its switch is off, and none close to a shark
@@ -1180,12 +1182,16 @@ export default shader({
       const kelpCol = vec3(mix(glyphCol, kelpBase, 0.5) * 1.35)
       const dropTint = vec3(mix(painted(RAIN_COLOUR), painted(RING_COLOUR), rainRinged))
       const dropCol = vec3(mix(dropTint, vec3(0.9, 0.9, 0.93), light * 0.5))
-      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp + dropCol * 0.85 * useRain) * critA)
-      const lit3 = vec3(mix(flashed, critCol, crit))
+      const critCol = vec3((foamCol * 0.9 * useBubble + kelpCol * useKelp + dropCol * 1.1 * useRain) * critA)
+      // a ring: the glyphs it passes lit in its colour, and a faint haze of
+      // it behind them, so it reads over blank cells too
+      const ringTint = painted(RING_COLOUR)
+      const ringCol = vec3(mix(ringTint, vec3(0.9, 0.9, 0.93), light * 0.5))
+      const lit3 = vec3(mix(mix(flashed, ringCol * 1.4, useRing * 0.85), critCol, crit))
       const critDim = mix(1.0, 0.3, column)
       const water = vec3(foamCol * (shine * 0.035 + flash * 0.05) * glassy)
       // what the glyphs add, as light on a dark page
-      const glow3 = vec3(water + (lit3 * g * lift + glow) * mix(dim, critDim, crit))
+      const glow3 = vec3(water + (lit3 * g * lift + glow + ringCol * 0.07 * useRing) * mix(dim, critDim, crit))
       const dark = vec3(page + glow3)
 
       // a light palette: the same glyphs as ink on paper, each keeping the hue
@@ -1199,7 +1205,7 @@ export default shader({
       // the kelp prints partly in the sharks' ink, the bubbles in
       // the field's
       const critInk = vec3(mix(mix(glyphInk, sharkInk, 0.25 * useBubble + 0.6 * useKelp), dropTint, useRain))
-      const inkCol = vec3(mix(mix(glyphInk, sharkInk, body), critInk, crit))
+      const inkCol = vec3(mix(mix(mix(glyphInk, sharkInk, body), ringTint, useRing * 0.8), critInk, crit))
       const lightOut = vec3(mix(calmPaper, inkCol, strength))
       // the bare page until the window has settled, then the field fades in
       const settled = smoothstep(1.0, 2.2, settle.at(vec2(0, 0)).x)

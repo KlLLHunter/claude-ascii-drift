@@ -1,6 +1,6 @@
 {
   "name": "ascii-drift",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "A theme for the Claude desktop app: a living field of ASCII glyphs with glyph hammerhead sharks swimming through it, tuned from /drift",
   "author": { "name": "KlLLHunter", "url": "https://github.com/KlLLHunter" },
   "types": "./types/index.d.ts"
