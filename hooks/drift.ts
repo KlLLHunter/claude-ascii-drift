@@ -260,7 +260,7 @@ const BORED = 32
 // turned from.
 const SPEED = vec2(95, 118)
 const KMAX = vec2(1 / 260, 1 / 200)
-const AVOID = vec2(900, 700)
+const AVOID = vec2(1200, 1000)
 
 function hash1(x: number): number {
   return fract(sin(x * 12.9898) * 43758.5453)
@@ -306,7 +306,8 @@ const seen: Buffer = buffer({ size: [GX, GY], float: 32, filter: 'nearest' }, p 
 
 // The sharks: x is which (0 big, 1 small), y the row. Row 0: position,
 // heading, page units swum. Row 1: target, seconds since it was picked, units
-// swum a frame ago. Row 2: seed, seconds swum, 1 on a new start.
+// swum a frame ago. Row 2: seed, seconds swum, 1 on a new start, and a stir
+// of chance that the cursor's moves keep churning.
 const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p => {
   const k = p.cell.x
   const a0 = fish.at(vec2(k, 0))
@@ -319,13 +320,21 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
   const half = vec2((r.z - r.x) * 0.5, (r.w - r.y) * 0.5)
   const sdt = swimDt()
   const both = step(1.5, sharksOn())
+  // where the cursors are: the one source of chance that differs from one
+  // start to the next, since the clock starts the same each time
+  let cursor = vec2(0, 0)
+  for (const ptr of pointers) {
+    cursor = vec2(cursor + ptr.at)
+  }
+  const churn = hash1(cursor.x * 0.0731 + cursor.y * 0.1373 + dt * 977 + k * 3.1)
 
   // the buffer starts empty, and empties again when the mod reloads or many
   // settings change: then each shark gets a seed of its own and starts just
   // off screen, heading in. It waits a tenth of a second first, so the time
   // and the frame's length it seeds from differ from one start to the next.
   const fresh = (1 - step(0.5, a2.x)) * step(0.1, time)
-  const seed = mix(a2.x, 1 + floor(hash1(time * 91.7 + dt * 9973 + size.x * 0.37 + k * 5.1) * 97), fresh)
+  const seed = mix(a2.x, 1 + floor(hash1(time * 91.7 + dt * 9973 + churn * 613 + k * 5.1) * 97), fresh)
+  const stir = fract(a2.w + churn * 0.618)
   const t = a2.y + sdt
   const sa = hash1(seed * 7.1 + k * 3.3) * 6.2832
   const pos = vec2(mix(vec2(a0.x, a0.y), vec2(mid - vec2(cos(sa), sin(sa)) * half * 1.2), fresh))
@@ -334,23 +343,36 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
   const since0 = mix(a1.z, 0, fresh)
   const swum0 = mix(a0.w, 0, fresh)
 
-  // a new target once it is there, or bored: the coolest cell of the map,
-  // with some chance in it, away from the other's target and from here
-  const pick = max(1 - step(ARRIVE, length(vec2(target0 - pos))), step(BORED, since0))
-  const epoch = floor(t / 7) + seed * 13 + k * 101
+  // a new target once it is there, or bored, or once it lies inside one of
+  // the circles the shark turns on at its tightest, where it would only swim
+  // round and round it, coiling up its body
+  const dir0 = vec2(cos(hd0), sin(hd0))
+  const turnR = 1 / mix(KMAX.x, KMAX.y, k)
+  const left = vec2(target0 - (pos + vec2(-dir0.y, dir0.x) * turnR))
+  const right = vec2(target0 - (pos - vec2(-dir0.y, dir0.x) * turnR))
+  const circling = step(min(length(left), length(right)), turnR * 0.95)
+  const pick = max(max(1 - step(ARRIVE, length(vec2(target0 - pos))), step(BORED, since0)), circling)
+  // the target: the coolest cell of the map, with some chance in it, away
+  // from the other shark and where it is headed, and from here. Never an edge
+  // cell: a shark's body is longer than four cells, and at the edge it would
+  // turn back and forth half off screen.
+  const epoch = floor(t / 7) + seed * 13 + k * 101 + floor(stir * 997)
   const theirs = vec2(o1.x, o1.y)
+  const them = vec2(o0.x, o0.y)
   let best = 1000000000
   let bx = mid.x
   let by = mid.y
-  for (const i of range(GX)) {
-    for (const j of range(GY)) {
+  for (const i of range(1, GX - 1)) {
+    for (const j of range(1, GY - 1)) {
       const c = cellCentre(i, j, r)
       const dt2 = vec2(c - theirs)
+      const do2 = vec2(c - them)
       const dm = vec2(c - pos)
       const score =
         seen.at(vec2(i, j)).x +
         2 * hash1(epoch + i * 17 + j * 31) +
-        8 * exp(-dot(dt2, dt2) / (2 * 700 * 700)) * both +
+        8 * exp(-dot(dt2, dt2) / (2 * 900 * 900)) * both +
+        5 * exp(-dot(do2, do2) / (2 * 800 * 800)) * both +
         6 * exp(-dot(dm, dm) / (2 * 600 * 600))
       const better = step(score, best)
       best = mix(best, score, better)
@@ -368,10 +390,10 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
   const sway = (noise1(t / 6 + k * 40 + seed) - 0.5) * 1.6
   let want = vec2(toward.x * cos(sway) - toward.y * sin(sway), toward.x * sin(sway) + toward.y * cos(sway))
   // aside from the other shark ahead, while it is in the mood
-  const polite = smoothstep(0.35, 0.6, noise1(t / 23 + k * 71 + seed * 3)) * both
+  const polite = smoothstep(0.15, 0.4, noise1(t / 23 + k * 71 + seed * 3)) * both
   const d = vec2(vec2(o0.x, o0.y) - pos)
   const ahead = smoothstep(-200, 200, dot(d, dir))
-  const push = polite * ahead * max(1 - length(d) / mix(AVOID.x, AVOID.y, k), 0) * 2.5
+  const push = polite * ahead * max(1 - length(d) / mix(AVOID.x, AVOID.y, k), 0) * 4
   const side = 1 - 2 * step(0, dir.x * d.y - dir.y * d.x)
   want = vec2(want + vec2(-dir.y, dir.x) * side * push)
   // back toward the middle once off screen
@@ -389,7 +411,7 @@ const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p =>
 
   const row0 = vec4(np.x, np.y, hd, swum0 + v * sdt)
   const row1 = vec4(target.x, target.y, since, swum0)
-  const row2 = vec4(seed, t, fresh, 0)
+  const row2 = vec4(seed, t, fresh, stir)
   return vec4(mix(mix(row0, row1, step(0.5, p.cell.y)), row2, step(1.5, p.cell.y)))
 })
 
