@@ -276,19 +276,39 @@ const paintOf = (s: Pick<DriftSettings, 'look' | 'colors'>): Record<Part, string
 // The shader reads each part's colour from a swatch: a cell of the atlas
 // painted over in that colour, at row SWATCH_ROW and its mirror (see
 // tools/gen_atlas.py), from column SWATCH_COL on, in SWATCHES' order, then two
-// cells of the sharks' knobs, each a number 0 to 1 in a channel. drift.ts
-// reads the same cells and keeps the field's glyphs off them. Unlike `values`,
-// a swatch changes at once, with no easing through the numbers between.
+// cells of the sharks' knobs, each a number 0 to 1 in a channel, then one of
+// the switches drawn from the atlas. drift.ts reads the same cells and keeps
+// the field's glyphs off them.
+// A new atlas restarts the shader: every buffer is cleared and the sharks set
+// off afresh. So the atlas is drawn from the look as it stood at its last
+// whole change (see frozen), and what changes in the pane reaches the shader
+// as the live colour in `values`: entry `slot` of the swatches, as liveOf
+// gives it, which the shader keeps until the atlas is drawn anew.
 const SWATCH_COL = 92
 const SWATCH_ROW = 21
 const SWATCHES: Part[] = ['page', 'glyph', 'shark', 'tail', 'light']
-const swatchesOf = (s: DriftSettings) => {
-  const paint = paintOf(s)
+// the entries past the colours: the sharks' shading and brightness, their rim
+const SLOT_SHADING = 5
+const SLOT_RIM = 6
+const slotOfPart = (part: Part) => SWATCHES.indexOf(part)
+const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+// entry `slot` as three numbers 0 to 1, as its swatch holds it
+const liveOf = (s: DriftSettings, slot: number): number[] => {
   const k = s.knobs
+  const part = SWATCHES[slot]
+
+  if (part !== undefined) {
+    return rgbOf(paintOf(s)[part])
+  }
+  return slot === SLOT_SHADING ? [k.tailFrom, k.tailTo, k.glow / 2] : [k.rim / 2, 0, 0]
+}
+// the switches the atlas carries: glass water, the palette, blocks
+const atlasKey = (s: DriftSettings) =>
+  `${s.knobs.mode >= 3 ? 'ff' : '00'}${hex2((s.knobs.palette * 40) / 255)}${s.knobs.style >= 0.5 ? 'ff' : '00'}`
+const swatchesOf = (s: DriftSettings) => {
   const fills = [
-    ...SWATCHES.map(part => paint[part]),
-    `#${hex2(k.tailFrom)}${hex2(k.tailTo)}${hex2(k.glow / 2)}`,
-    `#${hex2(k.rim / 2)}0000`,
+    ...[0, 1, 2, 3, 4, SLOT_SHADING, SLOT_RIM].map(slot => `#${liveOf(s, slot).map(hex2).join('')}`),
+    `#${atlasKey(s)}`,
   ]
   return fills
     .flatMap((fill, i) =>
@@ -449,17 +469,21 @@ const PICKER_COLUMNS = 28
 // the atlas instead (see swatchesOf); the parts of `values` that held them
 // before are 0.
 const tenths = (v: number, top: number) => Math.min(top, Math.max(0, Math.round(v)))
-const packed = (k: Knobs) => ({
-  form: k.mode * 10 * 13 + tenths(k.pace * 4, 12),
-  tone: (k.palette * 11 + tenths(k.shade * 10, 10)) * 11 + tenths(k.sheen * 10, 10),
+const packed = (s: DriftSettings, slot: number) => {
+  const k = s.knobs
+  const [liveR = 0, liveG = 0, liveB = 0] = liveOf(s, slot)
+  return {
+  form: ((k.mode % 3) * 13 + tenths(k.pace * 4, 12)) * 26 + tenths(k.swim * 10, 25),
+  tone: (tenths(k.shade * 10, 10) * 11 + tenths(k.sheen * 10, 10)) * 8 + slot,
   // the on/off switches ride on the top of waves and shape (see drift.ts)
   waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
   shape: (k.kelp >= 0.5 ? 441 : 0) + tenths((k.bright - 0.5) * 20, 20) * 21 + tenths(k.outline * 10, 20),
-  body: (k.style >= 0.5 ? 286 : 0) + tenths(k.swim * 10, 25),
-  tintA: 0,
-  tintB: 0,
-})
+  liveR,
+  liveG,
+  liveB,
+  }
+}
 
 const knobsOf = (look: Look, v: unknown): Knobs => {
   const kept = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
@@ -507,8 +531,37 @@ const whole = (v: unknown): DriftSettings => {
 }
 
 // a change to the settings, made to whole ones
-const edit = ($: Parameters<typeof update>[0], fn: (old: DriftSettings) => DriftSettings) =>
-  update($, settings, raw => fn(whole(raw)))
+// what the atlas is drawn from, null until the first look is shown; and the
+// entry the live colour is for (see swatchesOf)
+const frozen = atom({ plugin: 'ascii-drift', key: 'frozen' } as const, null as DriftSettings | null)
+const slot = atom({ plugin: 'ascii-drift', key: 'slot' } as const, 0)
+
+// The atlas drawn anew from the settings: on a whole change of the look (a
+// template or preset picked, changes undone, another session's look), which
+// restarts the shader anyway, as most of `values` changes too.
+const freeze = ($: Parameters<typeof update>[0], s: DriftSettings) => update($, frozen, () => s)
+
+// A change to the settings, made to whole ones. One to a switch the atlas
+// carries draws it anew.
+const edit = async ($: Parameters<typeof update>[0], fn: (old: DriftSettings) => DriftSettings) => {
+  const now = await update($, settings, raw => fn(whole(raw)))
+  const was = await read($, frozen)
+
+  if (was === null || atlasKey(was) !== atlasKey(now)) {
+    await freeze($, now)
+  }
+  return now
+}
+// the live colour aimed at an entry (see swatchesOf), or at the entry a knob
+// of the sharks' is in
+const aim = ($: Parameters<typeof update>[0], to: number) => update($, slot, () => to)
+const aimKnob = async ($: Parameters<typeof update>[0], key: keyof Knobs) => {
+  if (key === 'tailFrom' || key === 'tailTo' || key === 'glow') {
+    await aim($, SLOT_SHADING)
+  } else if (key === 'rim') {
+    await aim($, SLOT_RIM)
+  }
+}
 
 // The knobs that are a way of seeing the sea rather than part of a look: how
 // many sharks, glyphs or blocks, and which small life rises or sways.
@@ -664,6 +717,7 @@ const rejoin = async ($: Api) => {
   await update($, scope, () => 'shared')
   const { now } = await settingsFor($, id)
   await update($, settings, () => now)
+  await freeze($, now)
   await $.theme.set(themeOf(now))
 }
 
@@ -673,6 +727,7 @@ export const register: Register = on => {
     const id = await $.session.id()
     const { now, where } = await settingsFor($, id)
     await update($, settings, () => now)
+    await freeze($, now)
     await update($, scope, () => where)
 
     const theme = THEMES.get(now.look)!
@@ -719,6 +774,7 @@ export const register: Register = on => {
         advanced: whole(old).advanced,
         naming: whole(old).naming,
       }))
+      await freeze($, moved)
 
       if (themeKey(moved) !== themeKey(held)) {
         await $.theme.set(themeOf(moved))
@@ -734,19 +790,21 @@ export const register: Register = on => {
     }
     const { Shader, Svg } = $.ui.resolve(e)
     const now = whole(await read($, settings))
+    // the atlas as the look stood at its last whole change (see swatchesOf)
+    const drawn = (await read($, frozen)) ?? now
     // the atlas's glyphs in the page colour (see tools/gen_atlas.py), so it
     // shows as the bare page while the shader loads
-    const page = paintOf(now).page
+    const page = paintOf(drawn).page
     const source = (await read($, scene))
       .split('#010203')
       .join(page)
       .split('#040506')
       .join(shadeOff(page))
-      .replace('</svg>', `${swatchesOf(now)}</svg>`)
+      .replace('</svg>', `${swatchesOf(drawn)}</svg>`)
 
     // The Svg is a still field of glyphs; the shader animates it on the GPU.
     return (
-      <Shader module="./drift.ts" values={packed(now.knobs)}>
+      <Shader module="./drift.ts" values={packed(now, await read($, slot))}>
         <Svg
           source={source}
           alt="A field of ASCII glyphs with hammerhead sharks of glyphs swimming through it"
@@ -767,6 +825,7 @@ export const register: Register = on => {
     const hex = hexOf(data?.hex)
 
     if (part !== undefined && hex !== undefined) {
+      await aim($, slotOfPart(part.key))
       const now = await edit($, old => ({ ...old, colors: { ...old.colors, [part.key]: hex } }))
       // kept, and the glass under the chat tinted, once it is let go
       if (data?.isDone !== false) {
@@ -781,6 +840,7 @@ export const register: Register = on => {
     if (e.element === 'range-tail' && typeof data?.from === 'number' && typeof data?.to === 'number') {
       const from = Math.min(0.95, Math.max(0, data.from))
       const to = Math.min(1, Math.max(from + 0.05, data.to))
+      await aim($, SLOT_SHADING)
       const now = await edit($, old => ({ ...old, knobs: { ...old.knobs, tailFrom: round(from), tailTo: round(to) } }))
 
       if (data.isDone === true) {
@@ -794,6 +854,7 @@ export const register: Register = on => {
       return next(e)
     }
     const value = clampTo(d, data.value)
+    await aimKnob($, d.key)
     const now = await edit($, old => ({ ...old, knobs: { ...old.knobs, [d.key]: value } }))
 
     if (data.isDone === true) {
@@ -821,16 +882,26 @@ export const register: Register = on => {
     const preset = now.presets.find(p => p.name === now.preset)
 
     // a change kept at once, and the theme redone when the look's colours moved
-    const apply = async (fn: (old: DriftSettings) => DriftSettings, retheme = false) => {
+    // big: a whole change of the look, which draws the atlas anew
+    const apply = async (fn: (old: DriftSettings) => DriftSettings, retheme = false, big = false) => {
       const next = await edit($, fn)
       await keep($, next)
+
+      if (big) {
+        await freeze($, next)
+      }
 
       if (retheme) {
         await $.theme.set(themeOf(next))
       }
       return next
     }
-    const change = (patch: Partial<Knobs>) => apply(old => ({ ...old, knobs: { ...old.knobs, ...patch } }))
+    const change = async (patch: Partial<Knobs>) => {
+      for (const key of Object.keys(patch) as (keyof Knobs)[]) {
+        await aimKnob($, key)
+      }
+      return apply(old => ({ ...old, knobs: { ...old.knobs, ...patch } }))
+    }
 
     // the picker holds templates as `t:<id>`, ready-made presets as `r:<name>`
     // and the person's own as `p:<name>`
@@ -843,6 +914,7 @@ export const register: Register = on => {
         if (p !== undefined) {
           return apply(
             old => ({ ...old, look: p.look, knobs: p.knobs, colors: p.colors, preset: p.name, ready: '', naming: '' }),
+            true,
             true,
           )
         }
@@ -864,6 +936,7 @@ export const register: Register = on => {
               naming: '',
             }),
             true,
+            true,
           )
         }
         return
@@ -881,6 +954,7 @@ export const register: Register = on => {
           naming: '',
         }),
         true,
+        true,
       )
     }
     // back to what the settings stand on
@@ -888,7 +962,7 @@ export const register: Register = on => {
       apply(old => {
         const source = sourceOf(old)
         return { ...old, look: source.look, knobs: source.knobs, colors: source.colors, naming: '' }
-      }, true)
+      }, true, true)
     // into the preset in use
     const save = () =>
       apply(old => ({
@@ -967,20 +1041,23 @@ export const register: Register = on => {
     )
 
     // back to the template's colour for one part
-    const ownColour = (part: Part) =>
-      apply(old => {
+    const ownColour = async (part: Part) => {
+      await aim($, slotOfPart(part))
+      return apply(old => {
         const colors: Colors = { ...old.colors }
         delete colors[part]
         return { ...old, colors }
       }, part === 'page')
+    }
     // a colour typed as hex
-    const typeColour = (part: Part, text: string) => {
+    const typeColour = async (part: Part, text: string) => {
       const hex = hexOf(text)
 
       if (hex === undefined) {
         $.ui.toast('Нужен цвет вида #1a2b3c или #abc.')
         return
       }
+      await aim($, slotOfPart(part))
       return apply(old => ({ ...old, colors: { ...old.colors, [part]: hex } }), part === 'page')
     }
     const unfold = (patch: Partial<PaneView>) => update($, view, old => ({ ...old, ...patch }))
@@ -998,7 +1075,14 @@ export const register: Register = on => {
             <Button
               key={`open-${part.key}`}
               label={`${part.label} ${isOpen ? '▾' : '▸'}`}
-              onPress={() => void unfold({ open: isOpen ? '' : part.key })}
+              onPress={() => {
+                // the live colour is aimed at the part as its picker opens, so
+                // the first drag shows at once
+                if (!isOpen) {
+                  void aim($, slotOfPart(part.key))
+                }
+                void unfold({ open: isOpen ? '' : part.key })
+              }}
             />
             <Text backgroundColor={hex}>{'    '}</Text>
             <Text dimColor>{isSet ? hex : `${hex}, ${part.unset}`}</Text>

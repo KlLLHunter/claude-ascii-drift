@@ -72,6 +72,14 @@ export type PaneView = { open: Part | ''; sharkMore: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
-    'ascii-drift': { scene: SceneMarkup; settings: DriftSettings; scope: Scope; view: PaneView }
+    'ascii-drift': {
+      scene: SceneMarkup
+      settings: DriftSettings
+      scope: Scope
+      view: PaneView
+      // what the atlas was last drawn from, and the entry the live colour is for
+      frozen: DriftSettings | null
+      slot: number
+    }
   }
 }
