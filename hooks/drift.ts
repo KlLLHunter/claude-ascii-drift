@@ -236,131 +236,193 @@ function capsule(p: vec2, a: vec2, b: vec2, ra: number, rb: number): number {
   return length(vec2(pa - ba * h)) - mix(ra, rb, h)
 }
 
-// ROUTES BEGIN (gen_routes.py: do not edit by hand)
-// Two routes of 40 arcs each, 400 page units an arc: rows 0 to 39 the big
-// shark's, 40 to 79 the small one's. A row is where its arc starts: x, y,
-// heading, curvature.
-const LSEG = 400
-const ROWS_PER = 40
-const ROUTE = table([
-  [-900, 1200, 0, 0.000523075],
-  [-502.91, 1241.7, 0.20923, 0.000273033],
-  [-116.95, 1346, 0.31844, 0.000152178],
-  [258.9, 1482.7, 0.37931, 9.36239e-05],
-  [627.61, 1637.7, 0.41676, 6.83937e-05],
-  [991.11, 1804.6, 0.44412, -0.000602366],
-  [1369.4, 1931.5, 0.20318, -0.000328461],
-  [1765.4, 1986.3, 0.071791, -0.000195724],
-  [2165, 1999.3, -0.0064988, -0.000134903],
-  [2564.8, 1986, -0.06046, -0.000966257],
-  [2949.6, 1886.2, -0.44696, -0.0024564],
-  [3176.6, 1576.4, -1.4295, -0.00294118],
-  [3013.6, 1236.1, -2.606, -0.0024564],
-  [2629.8, 1219.1, -3.5886, 0.000581775],
-  [2252.3, 1348.7, -3.3558, 0.000332158],
-  [1857, 1407.5, -3.223, 0.000213089],
-  [1457.4, 1423, -3.1377, 0.000169049],
-  [1057.8, 1408, -3.0701, 0.00166667],
-  [696.88, 1253.4, -2.4035, 0.00166667],
-  [508.87, 908.67, -1.7368, 0.00166667],
-  [574.27, 521.52, -1.0701, 0.00166667],
-  [865.06, 257.7, -0.40346, 0.000803005],
-  [1251.7, 161.92, -0.082259, 0.000399756],
-  [1651.2, 161, 0.077644, 0.000208965],
-  [2048.3, 208.65, 0.16123, 0.000116595],
-  [2441.4, 282.04, 0.20787, 7.18367e-05],
-  [2831.6, 370.2, 0.2366, 5.26195e-05],
-  [3219.4, 468.05, 0.25765, 0.00166667],
-  [3545.5, 686.81, 0.92432, 0.00166667],
-  [3666.4, 1060.4, 1.591, 0.00166667],
-  [3530.5, 1428.7, 2.2577, -0.00153846],
-  [3384.8, 1794.5, 1.6423, -0.00153846],
-  [3476.9, 2177.2, 1.0269, -0.00153846],
-  [3773.1, 2436.6, 0.4115, -0.00136511],
-  [4164.4, 2491.1, -0.13455, -0.000365434],
-  [4555.4, 2408.8, -0.28072, -0.000102154],
-  [4937.4, 2290.1, -0.32158, -2.98261e-05],
-  [5316.1, 2161.4, -0.33351, -9.20577e-06],
-  [5693.9, 2029.8, -0.3372, -3.06253e-06],
-  [6071.2, 1897.2, -0.33842, -1.13418e-06],
-  [5700, 1600, 3.1416, 0.000513053],
-  [5302.8, 1559.1, 3.3468, 0.000258523],
-  [4916.1, 1457.5, 3.4502, 0.000136991],
-  [4538.5, 1325.6, 3.505, 7.79257e-05],
-  [4166.9, 1177.6, 3.5362, 4.95405e-05],
-  [3799.2, 1020.2, 3.556, 3.85772e-05],
-  [3434.3, 856.32, 3.5714, -0.00109311],
-  [3046.3, 773.13, 3.1342, -0.000603183],
-  [2650.6, 824.08, 2.8929, -0.00179933],
-  [2329.4, 1047.8, 2.1732, -0.00425532],
-  [2416.4, 1390.4, 0.47106, -0.00179933],
-  [2805.4, 1433.8, -0.24867, 0.00166667],
-  [3196.6, 1467, 0.41799, 0.00166667],
-  [3483.6, 1735.1, 1.0847, 0.00166667],
-  [3543.3, 2123.1, 1.7513, 0.00166667],
-  [3350.3, 2465, 2.418, 0.0013041],
-  [2996.4, 2641.6, 2.9396, 0.000650884],
-  [2598.6, 2670.2, 3.2, 0.000344559],
-  [2202.1, 2619.5, 3.3378, 0.000196355],
-  [1813.3, 2526.2, 3.4164, 0.000125325],
-  [1431.2, 2408, 3.4665, 9.83796e-05],
-  [1054.7, 2272.9, 3.5058, 0.00166667],
-  [753.79, 2020.7, 4.1725, 0.00166667],
-  [673.26, 1636.4, 4.8392, 0.00166667],
-  [847.61, 1284.6, 5.5058, 0.00143215],
-  [1195.6, 1098.6, 6.0787, 0.000725852],
-  [1593.5, 1075, 6.369, 0.00179933],
-  [1946.6, 1243.7, 7.0888, 0.00425532],
-  [1916.3, 1595.9, 8.7909, 0.00179933],
-  [1539.5, 1701.8, 9.5106, -0.00166667],
-  [1158.8, 1798, 8.844, 0.00116163],
-  [786.27, 1933.3, 9.3086, 0.000312234],
-  [387.1, 1954.8, 9.4335, 8.74467e-05],
-  [-12.739, 1944.3, 9.4685, 2.55868e-05],
-  [-412.26, 1924.8, 9.4787, 7.91955e-06],
-  [-811.64, 1902.6, 9.4819, 2.64491e-06],
-  [-1211, 1879.5, 9.4829, 9.85193e-07],
-  [-1610.3, 1856.2, 9.4833, 4.35533e-07],
-  [-2009.6, 1832.7, 9.4835, 0],
-  [-2408.9, 1809.3, 9.4835, 0],
-])
-// When each arc starts, seconds into its route; the next start says how fast
-// it is swum.
-const PACE = table([0, 4.211, 8.421, 12.632, 16.842, 21.053, 25.263, 29.474, 33.684, 37.895, 42.105, 44.737, 46.491, 49.123, 53.333, 57.544, 61.754, 65.965, 70.175, 74.386, 78.596, 82.807, 87.018, 91.228, 95.439, 99.649, 103.86, 108.07, 112.28, 116.49, 120.7, 124.91, 129.12, 133.33, 137.54, 141.75, 145.97, 150.18, 154.39, 158.6, 0, 3.39, 6.78, 10.169, 13.559, 16.949, 20.339, 23.729, 27.119, 29.237, 30.65, 32.768, 36.158, 39.548, 42.938, 46.328, 49.718, 53.107, 56.497, 59.887, 63.277, 66.667, 70.056, 73.446, 76.836, 80.226, 83.616, 85.734, 87.147, 89.266, 92.655, 96.045, 99.435, 102.83, 106.22, 109.61, 112.99, 116.38, 119.77, 123.16])
-// How long each route takes before it starts again.
-const LAP_BIG = 162.81
-const LAP_SMALL = 126.55
-// ROUTES END
+// SWIMMING. Each shark steers itself, frame by frame, in page units: it heads
+// for a target in the part of the screen the sharks have seen least lately,
+// sways either side as it goes, and turns aside from the other shark when it
+// is in the mood, which comes and goes, so now and then they still cross.
+// Three buffers hold it: `fish` the sharks, `wake` the path each has swum (the
+// body lies along it), `seen` where the sharks have been.
+// How the map divides the screen.
+const GX = 16
+const GY = 9
+// The path kept behind each shark: TRAIL points, GAP page units apart, more
+// than the big shark's body needs (11 chords of 52 * S).
+const TRAIL = 40
+const GAP = 40
+// Seconds for the map to cool by e, and how wide a shark marks it.
+const FORGET = 150
+const MARK = 380
+// A shark picks a new target when it is this near, or after BORED seconds.
+const ARRIVE = 320
+const BORED = 32
+// Per shark, big then small: cruising speed (page units a second, as the old
+// routes swam), tightest curvature, and how near the other must be to be
+// turned from.
+const SPEED = vec2(95, 118)
+const KMAX = vec2(1 / 260, 1 / 200)
+const AVOID = vec2(900, 700)
 
-// Where a route is at arc length a: x, y and heading. first is the route's
-// first row. Past either end the first or last arc runs on.
-function routeAt(a: number, first: number): vec3 {
-  const i = clamp(floor(a / LSEG), 0, ROWS_PER - 1)
-  const row = ROUTE.at(first + i)
-  const d = a - i * LSEG
-  const half = row.w * d * 0.5
-  const hs = half + step(abs(half), 0.00001) * 0.00001
-  const chord = (d * sin(hs)) / hs
-  const mid = row.z + half
-  return vec3(row.x + chord * cos(mid), row.y + chord * sin(mid), row.z + row.w * d)
+function hash1(x: number): number {
+  return fract(sin(x * 12.9898) * 43758.5453)
+}
+// Smooth noise, 0 to 1, a new value each whole x.
+function noise1(x: number): number {
+  const i = floor(x)
+  const f = fract(x)
+  return mix(hash1(i), hash1(i + 1), f * f * (3 - 2 * f))
+}
+// The part of the shark's page the window shows: x0, y0, x1, y1.
+function shown(): vec4 {
+  const lo = toSvg(vec2(0, 0))
+  const hi = toSvg(size)
+  return vec4(lo.x, lo.y, hi.x, hi.y)
+}
+// The middle of map cell (i, j), on the page.
+function cellCentre(i: number, j: number, r: vec4): vec2 {
+  return vec2(r.x + ((i + 0.5) / GX) * (r.z - r.x), r.y + ((j + 0.5) / GY) * (r.w - r.y))
+}
+// How many sharks swim: 0 to 2.
+function sharksOn(): number {
+  return knobMode() - 3 * step(2.5, knobMode())
+}
+// Seconds of swimming this frame, at the speed the settings ask.
+function swimDt(): number {
+  return min(dt, 0.1) * knobSwim()
 }
 
-// How far along its route a shark is at time t, in page units: it cruises,
-// and dashes through its sudden turns.
-function routeArc(t: number, first: number, lap: number): number {
-  const tt = t - floor(t / lap) * lap
-  // the last arc that has started, found by halving; never past this route
-  const last = first + ROWS_PER - 1
-  let lo = first
-  lo = lo + 32 * step(PACE.at(lo + 32), tt) * step(lo + 32, last)
-  lo = lo + 16 * step(PACE.at(lo + 16), tt) * step(lo + 16, last)
-  lo = lo + 8 * step(PACE.at(lo + 8), tt) * step(lo + 8, last)
-  lo = lo + 4 * step(PACE.at(lo + 4), tt) * step(lo + 4, last)
-  lo = lo + 2 * step(PACE.at(lo + 2), tt) * step(lo + 2, last)
-  lo = lo + 1 * step(PACE.at(lo + 1), tt) * step(lo + 1, last)
-  const t0 = PACE.at(lo)
-  const t1 = mix(PACE.at(lo + 1), lap, step(last, lo))
-  return (lo - first) * LSEG + ((tt - t0) * LSEG) / max(t1 - t0, 0.01)
+// Where the sharks have been lately: each cell warms while a shark is near
+// and cools slowly.
+const seen: Buffer = buffer({ size: [GX, GY], float: 32, filter: 'nearest' }, p => {
+  const c = cellCentre(p.cell.x, p.cell.y, shown())
+  const on = sharksOn()
+  const a = fish.at(vec2(0, 0))
+  const b = fish.at(vec2(1, 0))
+  const da = vec2(c - vec2(a.x, a.y))
+  const db = vec2(c - vec2(b.x, b.y))
+  const near =
+    exp(-dot(da, da) / (2 * MARK * MARK)) * step(0.5, on) + exp(-dot(db, db) / (2 * MARK * MARK)) * step(1.5, on)
+  return vec4(seen.at(p.cell).x * exp(-swimDt() / FORGET) + near * swimDt(), 0, 0, 1)
+})
+
+// The sharks: x is which (0 big, 1 small), y the row. Row 0: position,
+// heading, page units swum. Row 1: target, seconds since it was picked, units
+// swum a frame ago. Row 2: seed, seconds swum, 1 on a new start.
+const fish: Buffer = buffer({ size: [2, 3], float: 32, filter: 'nearest' }, p => {
+  const k = p.cell.x
+  const a0 = fish.at(vec2(k, 0))
+  const a1 = fish.at(vec2(k, 1))
+  const a2 = fish.at(vec2(k, 2))
+  const o0 = fish.at(vec2(1 - k, 0))
+  const o1 = fish.at(vec2(1 - k, 1))
+  const r = shown()
+  const mid = vec2((r.x + r.z) * 0.5, (r.y + r.w) * 0.5)
+  const half = vec2((r.z - r.x) * 0.5, (r.w - r.y) * 0.5)
+  const sdt = swimDt()
+  const both = step(1.5, sharksOn())
+
+  // the buffer starts empty, and empties again when the mod reloads or many
+  // settings change: then each shark gets a seed of its own and starts just
+  // off screen, heading in. It waits a tenth of a second first, so the time
+  // and the frame's length it seeds from differ from one start to the next.
+  const fresh = (1 - step(0.5, a2.x)) * step(0.1, time)
+  const seed = mix(a2.x, 1 + floor(hash1(time * 91.7 + dt * 9973 + size.x * 0.37 + k * 5.1) * 97), fresh)
+  const t = a2.y + sdt
+  const sa = hash1(seed * 7.1 + k * 3.3) * 6.2832
+  const pos = vec2(mix(vec2(a0.x, a0.y), vec2(mid - vec2(cos(sa), sin(sa)) * half * 1.2), fresh))
+  const hd0 = mix(a0.z, sa, fresh)
+  const target0 = vec2(mix(vec2(a1.x, a1.y), mid, fresh))
+  const since0 = mix(a1.z, 0, fresh)
+  const swum0 = mix(a0.w, 0, fresh)
+
+  // a new target once it is there, or bored: the coolest cell of the map,
+  // with some chance in it, away from the other's target and from here
+  const pick = max(1 - step(ARRIVE, length(vec2(target0 - pos))), step(BORED, since0))
+  const epoch = floor(t / 7) + seed * 13 + k * 101
+  const theirs = vec2(o1.x, o1.y)
+  let best = 1000000000
+  let bx = mid.x
+  let by = mid.y
+  for (const i of range(GX)) {
+    for (const j of range(GY)) {
+      const c = cellCentre(i, j, r)
+      const dt2 = vec2(c - theirs)
+      const dm = vec2(c - pos)
+      const score =
+        seen.at(vec2(i, j)).x +
+        2 * hash1(epoch + i * 17 + j * 31) +
+        8 * exp(-dot(dt2, dt2) / (2 * 700 * 700)) * both +
+        6 * exp(-dot(dm, dm) / (2 * 600 * 600))
+      const better = step(score, best)
+      best = mix(best, score, better)
+      bx = mix(bx, c.x, better)
+      by = mix(by, c.y, better)
+    }
+  }
+  const target = vec2(mix(target0, vec2(bx, by), pick))
+  const since = mix(since0 + sdt, 0, pick)
+
+  // where it wants to go: the target, swayed slowly either side
+  const dir = vec2(cos(hd0), sin(hd0))
+  const g = vec2(target - pos)
+  const toward = vec2(g / max(length(g), 1))
+  const sway = (noise1(t / 6 + k * 40 + seed) - 0.5) * 1.6
+  let want = vec2(toward.x * cos(sway) - toward.y * sin(sway), toward.x * sin(sway) + toward.y * cos(sway))
+  // aside from the other shark ahead, while it is in the mood
+  const polite = smoothstep(0.35, 0.6, noise1(t / 23 + k * 71 + seed * 3)) * both
+  const d = vec2(vec2(o0.x, o0.y) - pos)
+  const ahead = smoothstep(-200, 200, dot(d, dir))
+  const push = polite * ahead * max(1 - length(d) / mix(AVOID.x, AVOID.y, k), 0) * 2.5
+  const side = 1 - 2 * step(0, dir.x * d.y - dir.y * d.x)
+  want = vec2(want + vec2(-dir.y, dir.x) * side * push)
+  // back toward the middle once off screen
+  const out = max(max(r.x - pos.x, pos.x - r.z), max(max(r.y - pos.y, pos.y - r.w), 0))
+  const toMid = vec2(mid - pos)
+  want = vec2(want + (toMid / max(length(toMid), 1)) * smoothstep(0, 300, out) * 3)
+
+  // turn toward it no tighter than the shark can, and dash through a sharp turn
+  const err = atan(dir.x * want.y - dir.y * want.x, dot(dir, want))
+  const v = mix(SPEED.x, SPEED.y, k) * (1 + 0.6 * smoothstep(0.6, 1.6, abs(err)))
+  const kmax = mix(KMAX.x, KMAX.y, k)
+  const turned = hd0 + clamp(err * 1.4, -v * kmax, v * kmax) * sdt
+  const hd = turned - 6.2832 * floor(turned / 6.2832)
+  const np = vec2(pos + vec2(cos(hd), sin(hd)) * v * sdt)
+
+  const row0 = vec4(np.x, np.y, hd, swum0 + v * sdt)
+  const row1 = vec4(target.x, target.y, since, swum0)
+  const row2 = vec4(seed, t, fresh, 0)
+  return vec4(mix(mix(row0, row1, step(0.5, p.cell.y)), row2, step(1.5, p.cell.y)))
+})
+
+// The path each shark has swum: x is the point, newest first, y the shark.
+// Each time a shark passes another GAP units the points move down one and
+// the first takes where it is now. On a new start it is a straight line.
+const wake: Buffer = buffer({ size: [TRAIL, 2], float: 32, filter: 'nearest' }, p => {
+  const k = p.cell.x
+  const s = p.cell.y
+  const f0 = fish.at(vec2(s, 0))
+  const f1 = fish.at(vec2(s, 1))
+  const f2 = fish.at(vec2(s, 2))
+  const nb = floor(f0.w / GAP)
+  const moved = step(floor(f1.w / GAP) + 0.5, nb)
+  const head = vec4(f0.x, f0.y, 0, 1)
+  const prev = vec4(mix(wake.at(vec2(k - 1, s)), head, 1 - step(0.5, k)))
+  const kept = vec4(mix(wake.at(vec2(k, s)), prev, moved))
+  const dir = vec2(cos(f0.z), sin(f0.z))
+  const line = vec2(vec2(f0.x, f0.y) - dir * (k * GAP + f0.w - nb * GAP))
+  return vec4(mix(kept, vec4(line.x, line.y, 0, 1), f2.z))
+})
+
+// The point of shark sk's path s page units behind its neck. f is its row 0.
+function trailAt(sk: number, s: number, f: vec4): vec2 {
+  const lead = max(f.w - floor(f.w / GAP) * GAP, 0.001)
+  const first = wake.at(vec2(0, sk))
+  const near = vec2(mix(vec2(f.x, f.y), vec2(first.x, first.y), clamp(s / lead, 0, 1)))
+  const idx = max(s - lead, 0) / GAP
+  const i0 = floor(idx)
+  const a = wake.at(vec2(i0, sk))
+  const b = wake.at(vec2(i0 + 1, sk))
+  const far = vec2(mix(vec2(a.x, a.y), vec2(b.x, b.y), idx - i0))
+  return vec2(mix(near, far, step(lead, s)))
 }
 
 // A shark seen from above, in its own frame: u runs tail (-) to head (+), v
@@ -395,27 +457,27 @@ function shark(u0: number, v0: number, t: number, sc: number, beat: number, phas
   return d * sc
 }
 
-// A point of the page in a shark's frame: x along its spine, y across, z the
-// signed distance to its body. The head is rigid and points along the route;
-// behind the neck the body lies along the trail the head has swum, so a bend
-// runs down it to the tail and straightens out as the tail follows through.
-function sharkFrame(centre: vec2, t: number, first: number, lap: number, sc: number, beat: number, phase: number): vec3 {
-  const neckA = routeArc(t, first, lap) + 150 * sc
-  const nk = routeAt(neckA, first)
-  const dir = vec2(cos(nk.z), sin(nk.z))
-  const rel = vec2(centre - vec2(nk.x, nk.y))
+// A point of the page in shark sk's frame: x along its spine, y across, z
+// the signed distance to its body. The head is rigid and points where the
+// shark heads; behind the neck the body lies along the path the head has
+// swum, so a bend runs down it to the tail and straightens out as the tail
+// follows through. t is seconds swum, for the tail's stroke.
+function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: number, phase: number): vec3 {
+  const f = fish.at(vec2(sk, 0))
+  const neck = vec2(f.x, f.y)
+  const dir = vec2(cos(f.z), sin(f.z))
+  const rel = vec2(centre - neck)
   const uh = dot(rel, dir)
   const vh = dot(rel, vec2(-dir.y, dir.x))
   const headU = 150 * sc + uh
-  // the body: the nearest point of the trail, in chords 52 shark units long
+  // the body: the nearest point of the path, in chords 52 shark units long
   const chordLen = 52 * sc
   let bestD = 1000000
-  let bestArc = neckA
+  let bestS = 0
   let bestV = 0
-  let prev = vec2(nk.x, nk.y)
+  let prev = neck
   for (const j of range(1, 12)) {
-    const q3 = routeAt(neckA - j * chordLen, first)
-    const q = vec2(q3.x, q3.y)
+    const q = trailAt(sk, j * chordLen, f)
     const fwd = vec2(prev - q)
     const w = vec2(centre - q)
     const tq = clamp(dot(w, fwd) / max(dot(fwd, fwd), 0.001), 0, 1)
@@ -423,11 +485,11 @@ function sharkFrame(centre: vec2, t: number, first: number, lap: number, sc: num
     const better = step(dist, bestD)
     const across = step(0, fwd.x * w.y - fwd.y * w.x) * 2 - 1
     bestD = mix(bestD, dist, better)
-    bestArc = mix(bestArc, neckA - j * chordLen + tq * chordLen, better)
+    bestS = mix(bestS, (j - tq) * chordLen, better)
     bestV = mix(bestV, dist * across, better)
     prev = q
   }
-  const bodyU = 150 * sc - (neckA - bestArc)
+  const bodyU = 150 * sc - bestS
   // the head counts only ahead of the neck; the nearer shape wins. The hammer
   // is drawn by the head alone: ahead of the neck the trail's nearest point
   // is the neck itself, so the body's frame would lay the hammer out in a
@@ -462,9 +524,9 @@ const wave: Buffer = buffer({ scale: 0.25, float: 16, repeat: 2 }, p => {
   return vec4(h, here.x, 0, 1)
 })
 
-// How far the sharks have swum, in seconds of their routes: time run at the
-// speed the settings ask, added up frame by frame so a change of speed never
-// makes them jump. One texel.
+// How far the sharks have swum, in seconds: time run at the speed the
+// settings ask, added up frame by frame so a change of speed never makes
+// their tails jump. One texel.
 const clock: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
   const was = clock.at(vec2(0, 0)).x
   return vec4(was + min(dt, 0.1) * knobSwim(), 0, 0, 1)
@@ -475,6 +537,9 @@ export default shader({
   passes: [
     wave,
     clock,
+    seen,
+    fish,
+    wake,
     picture(p => {
       const glassy = step(2.5, knobMode())
       const sharks = knobMode() - 3 * glassy
@@ -496,15 +561,17 @@ export default shader({
       const mid = vec2((cell.x + 0.5) * cellW, (cell.y + 0.5) * cellH)
       const centre = toSvg(mid)
 
-      // two sharks on their own loops: the big one, and a smaller one that
-      // strokes a little faster. Each cell belongs to the nearer of them.
+      // two sharks, each on a path of its own: the big one, and a smaller one
+      // that strokes a little faster. Each cell belongs to the nearer of them.
       const swum = clock.at(vec2(0, 0)).x
-      const one = sharkFrame(centre, swum, 0, LAP_BIG, S, 3.4, 0)
-      const two = sharkFrame(centre, swum + 37, ROWS_PER, LAP_SMALL, S * 0.68, 4.1, 1.9)
+      const one = sharkFrame(centre, swum, 0, S, 3.4, 0)
+      const two = sharkFrame(centre, swum + 37, 1, S * 0.68, 4.1, 1.9)
       // where they cross, the big one swims over the small one, with a dark
       // gap round it so the two silhouettes never melt into one shape
-      const oneZ = one.z + (1 - step(0.5, sharks)) * 100000
-      const twoZ = two.z + (1 - step(1.5, sharks)) * 100000
+      // none shows until the sharks have started (see fish)
+      const ready = step(0.5, fish.at(vec2(0, 2)).x) * step(0.5, fish.at(vec2(1, 2)).x)
+      const oneZ = one.z + (1 - step(0.5, sharks) * ready) * 100000
+      const twoZ = two.z + (1 - step(1.5, sharks) * ready) * 100000
       const under = max(twoZ, 36 - oneZ)
       const second = step(under, oneZ)
       const su = mix(one.x, two.x, second)
