@@ -779,7 +779,15 @@ export const register: Register = on => {
         advanced: whole(old).advanced,
         naming: whole(old).naming,
       }))
-      await freeze($, moved)
+      // the atlas is drawn anew only for a look from elsewhere: a change made
+      // here is kept in the store too, and comes back here as one, which
+      // would restart the shader after every change in the pane
+      const { at: _movedAt, ...movedLook } = ownPart(moved)
+      const { at: _heldAt, ...heldLook } = ownPart(held)
+
+      if (!sameValue(movedLook, heldLook)) {
+        await freeze($, moved)
+      }
 
       if (themeKey(moved) !== themeKey(held)) {
         await $.theme.set(themeOf(moved))
