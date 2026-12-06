@@ -369,9 +369,10 @@ function routeArc(t: number, first: number, lap: number): number {
 // leave it out. Answers a signed distance in page units: below 0 is inside.
 function shark(u0: number, v0: number, t: number, sc: number, beat: number, phase: number, head: number): number {
   const u = u0 / sc
-  // the body swings more toward the tail
+  // the body swings more toward the tail, in a wave that starts behind the
+  // head and runs back to the tail tip: its crest moves toward lower u
   const swing = clamp((140 - u) / 420, 0, 1)
-  const v = v0 / sc - 26 * sin(t * beat + phase - u * 0.013) * swing * swing
+  const v = v0 / sc - 26 * sin(t * beat + phase + u * 0.013) * swing * swing
   const av = abs(v)
 
   // body: a slim spindle from the tail (u -260) to the neck (u 205), widest
