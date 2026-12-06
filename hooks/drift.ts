@@ -304,14 +304,9 @@ const TRAIL = 40
 const GAP = 40
 // Page units a shark swims for a bend in its path to ease out by e.
 const RELAX = 650
-// The spine's tram, in shark units behind the neck: where the straight car
-// is hinged to the front, where its rear bogie rides the path, and over how
-// long the car takes over from the path.
-const PIVOT = 140
-const BOGIE = 420
-const EASE = 160
-// Radians the car may swing from the front at the pivot.
-const HINGE = 0.5
+// Radians a link of the spine may bend from the one ahead: at the front, and
+// from the middle back.
+const SPINE_BEND = vec2(0.4, 0.07)
 // Seconds for the map to cool by e, and how wide a shark marks it.
 const FORGET = 150
 const MARK = 380
@@ -532,30 +527,41 @@ function pathAt(sk: number, s: number, f: vec4): vec2 {
   return vec2(mix(near, far, step(lead, s)))
 }
 
+// Each shark's spine, walked afresh every frame: 12 joints a chord (52
+// shark units) apart, the first the neck; x is the joint, y the shark. From
+// the neck, each link aims at the swum path where it would lie, but may bend
+// from the link ahead by SPINE_BEND at most: freely at the front, stiffly
+// from the middle back. So on a straight the spine is the path, but in a
+// sharp turn only the front goes round the bend and the rest swings out
+// behind it, straight, like a tram's rear car; it cannot coil up.
+const spine: Buffer = buffer({ size: [12, 2], float: 32, filter: 'nearest' }, p => {
+  const j = p.cell.x
+  const sk = p.cell.y
+  const f = fish.at(vec2(sk, 0))
+  const chord = 52 * mix(S, S * 0.68, sk)
+  let at = vec2(f.x, f.y)
+  let ref = vec2(0 - cos(f.z), 0 - sin(f.z))
+  for (const i of range(1, 12)) {
+    const q = pathAt(sk, i * chord, f)
+    const w = vec2(q - at)
+    const aim = vec2(w / max(length(w), 0.001))
+    const most = mix(SPINE_BEND.x, SPINE_BEND.y, smoothstep(3, 7, i))
+    const turn = clamp(atan(ref.x * aim.y - ref.y * aim.x, dot(ref, aim)), 0 - most, most)
+    const link = vec2(ref.x * cos(turn) - ref.y * sin(turn), ref.x * sin(turn) + ref.y * cos(turn))
+    const use = step(i, j + 0.5)
+    at = vec2(mix(at, at + link * chord, use))
+    ref = vec2(mix(ref, link, use))
+  }
+  return vec4(at.x, at.y, 0, 1)
+})
+
 // The point of shark sk's spine s page units behind its neck; sc is its size.
-// The spine rides the path like a tram: the front, up to the pivot, lies on
-// it, and behind the pivot the body is a straight car from the pivot toward
-// the rear bogie, which stands on the path further back; the tail overhangs
-// behind it. On a straight that is the path itself, but in a sharp turn the
-// car cuts across the arc and the tail swings out behind instead of
-// following the bend round. The coupling swings only so far. The car takes over from the path over a short
-// stretch past the pivot, so there is no kink.
-function trailAt(sk: number, s: number, f: vec4, sc: number): vec2 {
-  const pivotS = PIVOT * sc
-  const pivot = pathAt(sk, pivotS, f)
-  const bogie = pathAt(sk, BOGIE * sc, f)
-  const run = vec2(bogie - pivot)
-  const want = vec2(run / max(length(run), 0.001))
-  // the coupling bends HINGE at most from the front's own line at the pivot,
-  // so in a tight turn the car does not stand across the shark
-  const front = pathAt(sk, max(pivotS - 60 * sc, 0), f)
-  const line = vec2(pivot - front)
-  const ref = vec2(line / max(length(line), 0.001))
-  const turn = clamp(atan(ref.x * want.y - ref.y * want.x, dot(ref, want)), 0 - HINGE, HINGE)
-  const carDir = vec2(ref.x * cos(turn) - ref.y * sin(turn), ref.x * sin(turn) + ref.y * cos(turn))
-  const car = vec2(pivot + carDir * max(s - pivotS, 0))
-  const onPath = pathAt(sk, s, f)
-  return vec2(mix(onPath, car, smoothstep(pivotS, pivotS + EASE * sc, s)))
+function trailAt(sk: number, s: number, sc: number): vec2 {
+  const idx = max(s, 0) / (52 * sc)
+  const i0 = min(floor(idx), 10)
+  const a = spine.at(vec2(i0, sk))
+  const b = spine.at(vec2(i0 + 1, sk))
+  return vec2(mix(vec2(a.x, a.y), vec2(b.x, b.y), idx - i0))
 }
 
 // A shark seen from above, in its own frame: u runs tail (-) to head (+), v
@@ -595,12 +601,12 @@ function shark(u0: number, v0: number, t: number, sc: number, beat: number, phas
 // u and v in page units and the distance, as sharkFrame does.
 function fins(centre: vec2, sk: number, f: vec4, sc: number, root: number, a: vec2, b: vec2, ra: number, rb: number, t: number, beat: number, phase: number): vec3 {
   const s = (150 - root) * sc
-  const at = trailAt(sk, s, f, sc)
-  const fore = trailAt(sk, max(s - 30 * sc, 0), f, sc)
-  const aft = trailAt(sk, s + 30 * sc, f, sc)
+  const at = trailAt(sk, s, sc)
+  const fore = trailAt(sk, max(s - 30 * sc, 0), sc)
+  const aft = trailAt(sk, s + 30 * sc, sc)
   // a little give: the pair turns partway with the body behind it, as far
   // back as the fins reach, so a bend carries them along a little
-  const back = trailAt(sk, s + 110 * sc, f, sc)
+  const back = trailAt(sk, s + 110 * sc, sc)
   const run0 = vec2(fore - aft)
   const run1 = vec2(at - back)
   const run = vec2(
@@ -635,7 +641,7 @@ function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: numbe
   let bestV = 0
   let prev = neck
   for (const j of range(1, 12)) {
-    const q = trailAt(sk, j * chordLen, f, sc)
+    const q = trailAt(sk, j * chordLen, sc)
     const fwd = vec2(prev - q)
     const w = vec2(centre - q)
     const tq = clamp(dot(w, fwd) / max(dot(fwd, fwd), 0.001), 0, 1)
@@ -726,6 +732,7 @@ export default shader({
     seen,
     fish,
     wake,
+    spine,
     picture(p => {
       const glassy = step(2.5, knobMode())
       const sharks = knobMode() - 3 * glassy
