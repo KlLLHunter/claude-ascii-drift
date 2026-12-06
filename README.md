@@ -2,18 +2,18 @@
 
 A theme mod for the Claude desktop app. The background turns into a living field of ASCII glyphs, and hammerhead sharks made of the same glyphs swim through it. Everything runs in a GPU shader, so the glyphs keep changing, the water ripples under your cursor, and a click sends out a splash.
 
-![Two glyph hammerheads swimming through a dark glyph field](docs/dark-live.webp)
-
 <table>
   <tr>
-    <td width="50%"><img src="docs/ripple-live.webp" alt="Glyphs scattering in a ripple around the cursor"></td>
-    <td width="50%"><img src="docs/ink-live.webp" alt="A dark glyph shark swimming over a light page"></td>
+    <td width="50%"><img src="docs/dark-live.webp" alt="A white glyph hammerhead swimming through a dark glyph field"></td>
+    <td width="50%"><img src="docs/ink-live.webp" alt="Two dark glyph sharks swimming over a light page"></td>
   </tr>
   <tr>
-    <td align="center"><sub>The water follows your cursor</sub></td>
+    <td align="center"><sub>Monochrome</sub></td>
     <td align="center"><sub>Ink, a light preset</sub></td>
   </tr>
 </table>
+
+<p align="center"><img src="docs/ripple-live.webp" width="60%" alt="Glyphs scattering in a ripple around the cursor"><br><sub>The water follows your cursor</sub></p>
 
 ## Looks
 
