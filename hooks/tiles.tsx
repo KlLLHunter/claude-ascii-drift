@@ -18,6 +18,9 @@ const GAP = 1
 const TILE_ROWS = 2
 const EDGE = 0.18
 
+// the tile last posted as under the pointer
+let peeked = ''
+
 const Tiles: ClientModule<TilesProps, Pressed> = (props, surface) => {
   const { Box, Text } = surface.elements
   const columns = surface.columns > 0 ? surface.columns : 34
@@ -27,14 +30,32 @@ const Tiles: ClientModule<TilesProps, Pressed> = (props, surface) => {
   const on = pressed !== undefined && pressed.from === props.on ? pressed.id : props.on
 
   surface.onPointer(event => {
-    if (event.type !== 'up' || event.y > TILE_ROWS + 1) {
+    // the tile under the pointer, posted as it changes, so the preview shows it
+    if (event.type === 'leave') {
+      if (peeked !== '') {
+        peeked = ''
+        surface.post({ peek: '' })
+      }
       return
     }
     const x = event.fine?.x ?? event.x + 0.5
     const i = Math.min(count - 1, Math.max(0, Math.floor(x / (width + GAP))))
     const tile = props.tiles[i]
 
+    if (event.type === 'move' || event.type === 'enter') {
+      const id = tile === undefined || tile.id === on ? '' : tile.id
+      if (id !== peeked) {
+        peeked = id
+        surface.post({ peek: id })
+      }
+      return
+    }
+    if (event.type !== 'up' || event.y > TILE_ROWS + 1) {
+      return
+    }
+
     if (tile !== undefined && tile.id !== on) {
+      peeked = ''
       surface.setState({ id: tile.id, from: props.on })
       surface.post({ look: tile.id })
     }

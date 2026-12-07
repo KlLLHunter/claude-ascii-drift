@@ -16,6 +16,8 @@ export type PreviewProps = {
   to: number
   sharks: number
   blocks: boolean
+  // drawn once, at a set moment, with no clock
+  still?: boolean
 }
 type Tick = { t: number }
 
@@ -43,14 +45,14 @@ const Preview: ClientModule<PreviewProps, Tick> = (props, surface) => {
   const columns = Math.max(8, Math.floor(surface.columns > 0 ? surface.columns : 34))
   const rows = Math.max(3, Math.floor(surface.rows > 0 ? surface.rows : 6))
 
-  if (surface.state === undefined) {
+  if (surface.state === undefined && props.still !== true) {
     surface.setState({ t: 0 })
 
     if (!surface.isMotionReduced) {
       surface.every(TICK_MS, () => surface.setState({ t: (surface.state?.t ?? 0) + 1 }))
     }
   }
-  const t = surface.state?.t ?? 0
+  const t = props.still === true ? 24 : (surface.state?.t ?? 0)
   const phase = t * 0.18
 
   // the field: five shades from the page to the glyph colour, foam in the light

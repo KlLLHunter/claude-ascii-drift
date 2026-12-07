@@ -1075,7 +1075,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'drift' }, async $ => {
     // the pane opens on its first screen
-    await update($, view, (old): PaneView => ({ ...old, section: '', open: '' }))
+    await update($, view, (old): PaneView => ({ ...old, section: '', open: '', peek: '' }))
     await $.ui.open({ id: PANE, title: 'ASCII drift' })
     return { text: 'Настройки темы открыты.' }
   })
@@ -1085,8 +1085,15 @@ export const register: Register = on => {
     const data = e.data as { value?: unknown; isDone?: unknown; hex?: unknown; from?: unknown; to?: unknown } | null
     // a template's tile pressed, or a switch flipped
     if (e.element === 'tiles') {
-      const picked = (e.data as { look?: unknown } | null)?.look
+      const data = e.data as { look?: unknown; peek?: unknown } | null
+      const picked = data?.look
+      // the tile under the pointer, shown in the strip; '' once it leaves
+      if (typeof data?.peek === 'string') {
+        const peek = data.peek
+        await update($, view, (old): PaneView => ({ ...old, peek }))
+      }
       if (typeof picked === 'string' && LOOKS.some(l => l.id === picked)) {
+        await update($, view, (old): PaneView => ({ ...old, peek: '' }))
         await pickLook($, `t:${picked}`)
       }
       return next(e)
@@ -1525,29 +1532,71 @@ export const register: Register = on => {
 
     // ---- the first screen ----
 
-    // the strip of sea, in the colours as they stand
-    const preview =
-      Client !== undefined ? (
+    // the strip of sea for a look: as it stands, or as a preset or template
+    // would show it; still, for the ones shown while the pointer is on a row
+    const previewOf = (key: string, s: Pick<DriftSettings, 'look' | 'colors' | 'knobs'>, still: boolean) => {
+      const c = paintOf(s)
+      const n = s.knobs.mode % 3
+      const apart = n === 2 && s.knobs.pair >= 0.5
+      return Client === undefined ? undefined : (
         <Client
-          key="preview"
+          key={key}
           module="./preview.tsx"
           props={{
-            page: paint.page,
-            glyph: paint.glyph,
-            light: paint.light,
-            head: paint.shark,
-            tail: paint.tail,
-            head2: sharks === 2 && now.knobs.pair >= 0.5 ? paint.shark2 : paint.shark,
-            tail2: sharks === 2 && now.knobs.pair >= 0.5 ? paint.tail2 : paint.tail,
-            from: now.knobs.tailFrom,
-            to: now.knobs.tailTo,
-            sharks,
-            blocks: now.knobs.style >= 0.5,
+            page: c.page,
+            glyph: c.glyph,
+            light: c.light,
+            head: c.shark,
+            tail: c.tail,
+            head2: apart ? c.shark2 : c.shark,
+            tail2: apart ? c.tail2 : c.tail,
+            from: s.knobs.tailFrom,
+            to: s.knobs.tailTo,
+            sharks: n,
+            blocks: s.knobs.style >= 0.5,
+            still,
           }}
           width="100%"
           height={6}
         />
-      ) : undefined
+      )
+    }
+    // a template under the pointer among the tiles shows in the strip
+    const peek = LOOKS.find(l => l.id === shownNow.peek)
+    const shownLook =
+      peek === undefined
+        ? now
+        : { look: peek.id, colors: rainColours(now.colors), knobs: { ...peek.knobs, ...prefs(now.knobs) } }
+    // what each preset would show, laid over the strip and shown while the
+    // pointer is on its row (a hover group, drawn by the surface alone)
+    const presetLooks: { value: string; scope: string; s: Pick<DriftSettings, 'look' | 'colors' | 'knobs'> }[] = [
+      ...READY.map((r, i) => ({
+        value: `r:${r.name}`,
+        scope: `drift-ready-${i}`,
+        s: { look: r.look, knobs: { ...r.knobs, ...prefs(now.knobs) }, colors: { ...r.colors, ...rainColours(now.colors) } },
+      })),
+      ...now.presets.map((p, i) => ({ value: `p:${p.name}`, scope: `drift-own-${i}`, s: p })),
+    ]
+    const scopeOf = (value: string) => presetLooks.find(p => p.value === value)?.scope
+    const preview =
+      Client === undefined ? undefined : (
+        <Box key="preview-stack" position="relative" flexDirection="column">
+          {previewOf('preview', shownLook, false)}
+          {presetLooks.map(p => (
+            <Box
+              key={`peek-${p.scope}`}
+              position="absolute"
+              top={0}
+              left={0}
+              width="100%"
+              display="none"
+              hover={{ scope: p.scope, display: 'flex' }}
+            >
+              {previewOf(`preview-${p.scope}`, p.s, true)}
+            </Box>
+          ))}
+        </Box>
+      )
 
     const tiles =
       Client !== undefined ? (
@@ -1555,7 +1604,7 @@ export const register: Register = on => {
           key="tiles"
           module="./tiles.tsx"
           props={{
-            tiles: LOOKS.map(l => ({ id: l.id, name: l.name, page: l.anchors['surface-0'] ?? l.colors.page, ink: l.colors.glyph })),
+            tiles: LOOKS.map(l => ({ id: l.id, name: l.name.replace(/\s*\(.*\)$/, ''), page: l.anchors['surface-0'] ?? l.colors.page, ink: l.colors.glyph })),
             on: look.id,
             accent: look.accent,
             line: isDark ? '#3a3a44' : '#c9ccd4',
@@ -1602,9 +1651,10 @@ export const register: Register = on => {
     )
 
     // a preset: its name, and at the right three of its colours; the one in use
-    // framed in the accent
+    // in the accent. While the pointer is on a row the strip shows its look.
     const presetRow = (value: string, name: string, p: Pick<Preset, 'look' | 'colors'>, isOn: boolean, own: boolean) => {
       const c = paintOf(p)
+      const scope = scopeOf(value)
       return (
         <Box
           key={`preset-${value}`}
@@ -1612,11 +1662,12 @@ export const register: Register = on => {
           alignItems="center"
           gap={1}
           paddingX={1}
-          borderStyle="round"
-          borderColor={isOn ? look.accent : 'transparent'}
+          {...(scope !== undefined ? { hover: { scope } } : {})}
         >
           <Button key={`pick-${value}`} plain onPress={() => void (isOn ? undefined : pick(value))}>
-            <Text bold={isOn}>{name}</Text>
+            <Text bold={isOn} color={isOn ? look.accent : undefined}>
+              {name}
+            </Text>
             {own && <Text dimColor size="footnote">{'  ваш'}</Text>}
           </Button>
           <Box flexGrow={1} />
