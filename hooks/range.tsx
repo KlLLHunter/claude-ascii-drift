@@ -6,9 +6,11 @@ import type { ClientElements, ClientModule } from 'claude-code'
 
 // the shared thumb, kept in each surface module so none imports another
 const roundCell = (n: number) => Math.round(n * 100) / 100
+// how many columns wide a row is tall, so that a disc comes out round
+const ASPECT = 2.5
 const TRACK_INSET = 1
 
-// Radii are in columns. A row is about two columns tall on the drawing surface.
+// Radii are in columns. A row is about two and a half columns tall on the drawing surface.
 function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: string) {
   const disc = (radius: number, strips: number, backgroundColor: string) =>
     Array.from({ length: strips }, (_, i) => {
@@ -16,14 +18,14 @@ function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: strin
       const dy = (i + 0.5) * pitch - radius
       const dx = Math.sqrt(radius * radius - dy * dy)
       const left = roundCell(cx - dx)
-      const top = roundCell(cy + (i * pitch - radius) / 2)
+      const top = roundCell(cy + (i * pitch - radius) / ASPECT)
       return (
         <Box
           position="absolute"
           left={left}
           top={top}
           width={roundCell(roundCell(cx + dx) - left)}
-          height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+          height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / ASPECT) - top)}
           backgroundColor={backgroundColor}
         />
       )

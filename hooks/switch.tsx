@@ -4,22 +4,24 @@
 import type { ClientElements, ClientModule } from 'claude-code'
 
 const roundCell = (n: number) => Math.round(n * 100) / 100
+// how many columns wide a row is tall, so that a disc comes out round
+const ASPECT = 2.5
 
-// a disc of horizontal strips; radii are in columns, a row about two columns tall
+// a disc of horizontal strips; radii are in columns, a row about two and a half columns tall
 function disc(Box: ClientElements['Box'], cx: number, cy: number, radius: number, strips: number, colour: string) {
   return Array.from({ length: strips }, (_, i) => {
     const pitch = (2 * radius) / strips
     const dy = (i + 0.5) * pitch - radius
     const dx = Math.sqrt(radius * radius - dy * dy)
     const left = roundCell(cx - dx)
-    const top = roundCell(cy + (i * pitch - radius) / 2)
+    const top = roundCell(cy + (i * pitch - radius) / ASPECT)
     return (
       <Box
         position="absolute"
         left={left}
         top={top}
         width={roundCell(roundCell(cx + dx) - left)}
-        height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+        height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / ASPECT) - top)}
         backgroundColor={colour}
       />
     )
@@ -31,8 +33,8 @@ export type SwitchProps = { on: boolean; fill: string; rest: string }
 // hooks module (or a change from elsewhere) wins
 type Flipped = { on: boolean; from: boolean }
 
-const END = 0.8
-const KNOB = 0.6
+const END = 1
+const KNOB = 0.75
 
 const Switch: ClientModule<SwitchProps, Flipped> = (props, surface) => {
   const { Box } = surface.elements
@@ -59,9 +61,9 @@ const Switch: ClientModule<SwitchProps, Flipped> = (props, surface) => {
       <Box
         position="absolute"
         left={roundCell(left)}
-        top={roundCell(mid - END / 2)}
+        top={roundCell(mid - END / ASPECT)}
         width={roundCell(right - left)}
-        height={roundCell(END)}
+        height={roundCell((2 * END) / ASPECT)}
         backgroundColor={colour}
       />
       {disc(Box, left, mid, END, 13, colour)}

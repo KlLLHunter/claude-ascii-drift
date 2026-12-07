@@ -7,23 +7,25 @@ import type { ClientElements, ClientModule } from 'claude-code'
 
 // the knob and bar are drawn here, so no surface module imports another
 const roundCell = (n: number) => Math.round(n * 100) / 100
-const TRACK_INSET = 1.2
+// how many columns wide a row is tall, so that a disc comes out round
+const ASPECT = 2.5
+const TRACK_INSET = 1.4
 
-// Radii are in columns. A row is about two columns tall on the drawing surface.
+// Radii are in columns. A row is about two and a half columns tall on the drawing surface.
 function disc(Box: ClientElements['Box'], cx: number, cy: number, radius: number, strips: number, colour: string) {
   return Array.from({ length: strips }, (_, i) => {
     const pitch = (2 * radius) / strips
     const dy = (i + 0.5) * pitch - radius
     const dx = Math.sqrt(radius * radius - dy * dy)
     const left = roundCell(cx - dx)
-    const top = roundCell(cy + (i * pitch - radius) / 2)
+    const top = roundCell(cy + (i * pitch - radius) / ASPECT)
     return (
       <Box
         position="absolute"
         left={left}
         top={top}
         width={roundCell(roundCell(cx + dx) - left)}
-        height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+        height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / ASPECT) - top)}
         backgroundColor={colour}
       />
     )
@@ -38,7 +40,7 @@ const thumb = (Box: ClientElements['Box'], cx: number, cy: number, ring: string)
 
 // the bar with round ends: rest the whole way, fill from `from` to `to`
 function bar(Box: ClientElements['Box'], left: number, right: number, from: number, to: number, mid: number, fill: string, rest: string) {
-  const r = BAR
+  const r = (BAR * ASPECT) / 2
   const edge = (x: number, colour: string) => disc(Box, x, mid, r, 5, colour)
   const strip = (x0: number, x1: number, colour: string) => (
     <Box position="absolute" left={roundCell(x0)} top={roundCell(mid - BAR / 2)} width={roundCell(Math.max(0, x1 - x0))} height={BAR} backgroundColor={colour} />
@@ -78,7 +80,7 @@ const SETTLE_MS = 1500
 // columns kept at the right for the number
 const LABEL = 5
 const BAR = 0.28
-const KNOB = 0.95
+const KNOB = 1.2
 
 // Whether a slider is held, kept here and not only in the instance's state: a
 // move can arrive before the state set on `down` is, and without its button.
