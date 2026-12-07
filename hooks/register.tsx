@@ -1098,6 +1098,22 @@ export const register: Register = on => {
       }
       return next(e)
     }
+    // a section's row pressed: its section unfolded, or folded away; or the
+    // rain's switch on it flipped
+    const row = SECTIONS.find(to => `section-${to}` === e.element)
+
+    if (row !== undefined) {
+      const data = e.data as { toggle?: unknown; on?: unknown } | null
+
+      if (data?.toggle === true) {
+        await update($, view, (old): PaneView => ({ ...old, section: old.section === row ? '' : row, open: '' }))
+      } else if (row === 'rain' && typeof data?.on === 'boolean') {
+        const rain = data.on ? 1 : 0
+        await aimKnob($, 'rain')
+        await applyTo($, old => ({ ...old, knobs: { ...old.knobs, rain } }))
+      }
+      return next(e)
+    }
     const flip = SWITCHES.find(key => `switch-${key}` === e.element)
     const flipped = (e.data as { on?: unknown } | null)?.on
 
@@ -1681,29 +1697,39 @@ export const register: Register = on => {
         </Box>
       )
 
-    // A section's row: its name and what it holds now, the whole of it a
-    // button that unfolds the section's knobs under it, and folds them away
-    // again; the rain's row with its switch.
-    const nav = (to: Section, title: string, summary: string, body: () => RenderChildren, extra?: RenderChildren) => {
+    // A section's row: its name and what it holds now, the whole of it one
+    // place to press that unfolds the section's knobs under it, and folds them
+    // away again; the rain's row with its switch (see row.tsx). Where the
+    // surface draws none, buttons.
+    const k = now.knobs
+    const nav = (to: Section, title: string, summary: string, body: () => RenderChildren, switchOn = -1) => {
       const isOpen = section === to
       const flip = () => void unfold({ section: isOpen ? '' : to, open: '' })
-      return (
-        <Box key={`nav-${to}`} flexDirection="column" gap={1}>
+      const tag = to === 'rain' ? 'бета' : ''
+      const row =
+        Client !== undefined ? (
+          <Client
+            key={`section-${to}`}
+            module="./row.tsx"
+            props={{ title, note: tag, summary, open: isOpen, on: switchOn, ...sliderColours, lit: isDark ? '#1d1d24' : '#e8e9ee' }}
+            width="100%"
+            height={2}
+          />
+        ) : (
           <Box key={`nav-row-${to}`} flexDirection="row" alignItems="center" gap={1}>
             <Box flexDirection="column" flexGrow={1}>
-              <Box flexDirection="row" alignItems="flex-end" gap={1}>
-                <Button key={`go-${to}`} plain label={title} onPress={flip} />
-                {to === 'rain' && (
-                  <Text dimColor size="footnote">
-                    бета
-                  </Text>
-                )}
-              </Box>
-              {!isOpen && <Button key={`go-${to}-summary`} plain dimColor label={summary} onPress={flip} />}
+              <Button key={`go-${to}`} plain label={tag === '' ? title : `${title} · ${tag}`} onPress={flip} />
+              <Button key={`go-${to}-summary`} plain dimColor label={summary} onPress={flip} />
             </Box>
-            {extra}
+            {switchOn >= 0 && (
+              <Button key={`flip-${to}`} label={switchOn >= 0.5 ? 'Вкл' : 'Выкл'} onPress={() => void change({ rain: switchOn >= 0.5 ? 0 : 1 })} />
+            )}
             <Button key={`go-${to}-chevron`} plain dimColor label={isOpen ? '⌃' : '⌄'} onPress={flip} />
           </Box>
+        )
+      return (
+        <Box key={`nav-${to}`} flexDirection="column" gap={1}>
+          {row}
           {isOpen && (
             <Box key={`nav-body-${to}`} flexDirection="column" paddingLeft={1} paddingBottom={1}>
               {body()}
@@ -1712,11 +1738,6 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const k = now.knobs
-    const rainSwitch =
-      Client !== undefined ? (
-        <Client key="switch-rain" module="./switch.tsx" props={{ on: k.rain >= 0.5, ...sliderColours }} width={5} height={1} />
-      ) : undefined
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -1747,7 +1768,7 @@ export const register: Register = on => {
             sharks === 0 ? 'нет' : [sharks === 1 ? 'одна' : 'две', glass ? 'стекло' : 'символами', `скорость ${k.swim.toFixed(1)}`].join(' · '),
             sharksBody,
           )}
-          {nav('rain', 'Дождь', k.rain >= 0.5 ? `густота ${Math.round(k.rainDensity)} · ${k.rainSplash >= 0.5 ? 'со всплесками' : 'без всплесков'}` : 'выключен', rainBody, rainSwitch)}
+          {nav('rain', 'Дождь', k.rain >= 0.5 ? `густота ${Math.round(k.rainDensity)} · ${k.rainSplash >= 0.5 ? 'со всплесками' : 'без всплесков'}` : 'выключен', rainBody, k.rain >= 0.5 ? 1 : 0)}
         </Box>
       </Box>
     )
