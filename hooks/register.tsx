@@ -1114,6 +1114,60 @@ export const register: Register = on => {
       }
       return next(e)
     }
+    // a choice among a few picked
+    const seg = typeof e.element === 'string' && e.element.startsWith('seg-') ? e.element.slice(4) : undefined
+    const picked = (e.data as { pick?: unknown } | null)?.pick
+
+    if (seg !== undefined && typeof picked === 'string') {
+      const n = Number(picked)
+
+      if (seg === 'which') {
+        await update($, view, (old): PaneView => ({ ...old, second: picked === '2', open: '' }))
+      } else if (seg === 'sharks' || seg === 'glass') {
+        await aimKnob($, 'mode')
+        await applyTo($, old => {
+          const count = old.knobs.mode % 3
+          const glassy = old.knobs.mode >= 3 ? 1 : 0
+          const mode = seg === 'sharks' ? n + 3 * glassy : count + 3 * n
+          return { ...old, knobs: { ...old.knobs, mode } }
+        })
+      } else if (seg === 'pair' || seg === 'style') {
+        await aimKnob($, seg)
+        await applyTo($, old => ({ ...old, knobs: { ...old.knobs, [seg]: n } }))
+      }
+      return next(e)
+    }
+    // a colour's row pressed: its picker folded in or out; or its colour
+    // given back
+    const colour = PARTS.find(p => `colour-${p.key}` === e.element)
+
+    if (colour !== undefined) {
+      const data = e.data as { toggle?: unknown; reset?: unknown } | null
+      const key = colour.key
+
+      if (data?.reset === true) {
+        await aim($, slotOfPart(key))
+        await applyTo(
+          $,
+          old => {
+            const colors: Colors = { ...old.colors }
+            delete colors[key]
+            return { ...old, colors }
+          },
+          key === 'page',
+        )
+      } else if (data?.toggle === true) {
+        const shown = await read($, view)
+        const isOpen = shown.open === key
+        // the live colour is aimed at the part as its picker opens, so the
+        // first drag shows at once
+        if (!isOpen) {
+          await aim($, slotOfPart(key))
+        }
+        await update($, view, (old): PaneView => ({ ...old, open: isOpen ? '' : key }))
+      }
+      return next(e)
+    }
     const flip = SWITCHES.find(key => `switch-${key}` === e.element)
     const flipped = (e.data as { on?: unknown } | null)?.on
 
@@ -1303,20 +1357,36 @@ export const register: Register = on => {
       )
     }
 
-    // a choice of a few, as a row of buttons in one frame
-    const segments = (key: string, value: string, options: [string, string][], onSelect: (v: string) => unknown) => (
-      <Box key={`seg-${key}`} flexDirection="row" borderStyle="round" borderDimColor>
-        {options.map(([v, text]) => (
-          <Box key={`seg-${key}-${v}`} flexGrow={1} justifyContent="center">
-            <Button key={`seg-${key}-${v}-btn`} plain onPress={() => void (v === value ? undefined : onSelect(v))}>
-              <Text bold={v === value} dimColor={v !== value}>
-                {text}
-              </Text>
-            </Button>
-          </Box>
-        ))}
-      </Box>
-    )
+    // a choice of a few, as a row of cells each pressed anywhere on it (see
+    // segments.tsx); where the surface draws none, buttons in one frame
+    const segments = (key: string, value: string, options: [string, string][], onSelect: (v: string) => unknown) =>
+      Client !== undefined ? (
+        <Client
+          key={`seg-${key}`}
+          module="./segments.tsx"
+          props={{
+            options: options.map(([v, text]) => ({ value: v, label: text })),
+            value,
+            ground: isDark ? '#1a1a20' : '#eceef2',
+            pick: isDark ? '#34343e' : '#ffffff',
+            lit: isDark ? '#26262e' : '#e2e4ea',
+          }}
+          width="100%"
+          height={2}
+        />
+      ) : (
+        <Box key={`seg-${key}`} flexDirection="row" borderStyle="round" borderDimColor>
+          {options.map(([v, text]) => (
+            <Box key={`seg-${key}-${v}`} flexGrow={1} justifyContent="center">
+              <Button key={`seg-${key}-${v}-btn`} plain onPress={() => void (v === value ? undefined : onSelect(v))}>
+                <Text bold={v === value} dimColor={v !== value}>
+                  {text}
+                </Text>
+              </Button>
+            </Box>
+          ))}
+        </Box>
+      )
     const field = (key: string, text: string, control: RenderChildren) => (
       <Box key={`field-${key}`} flexDirection="column" gap="xs">
         <Text>{text}</Text>
@@ -1354,28 +1424,44 @@ export const register: Register = on => {
       const isSet = now.colors[part.key] !== undefined
       const isOpen = shownNow.open === part.key
       const source = part.key === 'tail2' && now.colors.shark2 !== undefined ? 'Как голова' : part.source
-      const head = (
-        <Box key={`colour-head-${part.key}`} flexDirection="row" alignItems="center" gap={1}>
-          <Button
-            key={`open-${part.key}`}
-            plain
-            onPress={() => {
-              // the live colour is aimed at the part as its picker opens, so the
-              // first drag shows at once
-              if (!isOpen) {
-                void aim($, slotOfPart(part.key))
-              }
-              void unfold({ open: isOpen ? '' : part.key })
+      const head =
+        Client !== undefined ? (
+          <Client
+            key={`colour-${part.key}`}
+            module="./colour.tsx"
+            props={{
+              swatch: hex,
+              label: part.label,
+              right: isSet ? hex.toUpperCase() : source.toLowerCase(),
+              reset: isSet,
+              open: isOpen,
+              lit: isDark ? '#1d1d24' : '#e8e9ee',
             }}
-          >
-            <Text backgroundColor={hex}>{'  '}</Text>
-            <Text>{`  ${part.label}`}</Text>
-          </Button>
-          <Box flexGrow={1} />
-          {isSet ? <Text tabular>{hex.toUpperCase()}</Text> : <Text dimColor>{source.toLowerCase()}</Text>}
-          {isSet && <Button key={`own-${part.key}`} plain dimColor label="Сброс" onPress={() => void ownColour(part.key)} />}
-        </Box>
-      )
+            width="100%"
+            height={2}
+          />
+        ) : (
+          <Box key={`colour-head-${part.key}`} flexDirection="row" alignItems="center" gap={1}>
+            <Button
+              key={`open-${part.key}`}
+              plain
+              onPress={() => {
+                // the live colour is aimed at the part as its picker opens, so the
+                // first drag shows at once
+                if (!isOpen) {
+                  void aim($, slotOfPart(part.key))
+                }
+                void unfold({ open: isOpen ? '' : part.key })
+              }}
+            >
+              <Text backgroundColor={hex}>{'  '}</Text>
+              <Text>{`  ${part.label}`}</Text>
+            </Button>
+            <Box flexGrow={1} />
+            {isSet ? <Text tabular>{hex.toUpperCase()}</Text> : <Text dimColor>{source.toLowerCase()}</Text>}
+            {isSet && <Button key={`own-${part.key}`} plain dimColor label="Сброс" onPress={() => void ownColour(part.key)} />}
+          </Box>
+        )
       return (
         <Box
           key={`part-${part.key}`}

@@ -1,37 +1,55 @@
-// A slider: a thin bar, filled up to a round knob, and the value at the right.
+// A slider: a thin round-ended bar, filled up to a round white knob, and the
+// value at the right.
 // The whole region takes the pointer: press anywhere and drag. The knob and the
 // number follow the pointer here, on the drawing thread; each new step is
 // posted to the hooks module, and letting go posts it once more, marked done.
 import type { ClientElements, ClientModule } from 'claude-code'
 
-// the shared thumb, kept in each surface module so none imports another
+// the knob and bar are drawn here, so no surface module imports another
 const roundCell = (n: number) => Math.round(n * 100) / 100
-const TRACK_INSET = 1
+const TRACK_INSET = 1.2
 
 // Radii are in columns. A row is about two columns tall on the drawing surface.
-function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: string) {
-  const disc = (radius: number, strips: number, backgroundColor: string) =>
-    Array.from({ length: strips }, (_, i) => {
-      const pitch = 2 * radius / strips
-      const dy = (i + 0.5) * pitch - radius
-      const dx = Math.sqrt(radius * radius - dy * dy)
-      const left = roundCell(cx - dx)
-      const top = roundCell(cy + (i * pitch - radius) / 2)
-      return (
-        <Box
-          position="absolute"
-          left={left}
-          top={top}
-          width={roundCell(roundCell(cx + dx) - left)}
-          height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
-          backgroundColor={backgroundColor}
-        />
-      )
-    })
-
-  return [...disc(0.75, 15, '#222830'), ...disc(0.55, 11, '#f4f5f6'), ...disc(0.35, 7, colour)]
+function disc(Box: ClientElements['Box'], cx: number, cy: number, radius: number, strips: number, colour: string) {
+  return Array.from({ length: strips }, (_, i) => {
+    const pitch = (2 * radius) / strips
+    const dy = (i + 0.5) * pitch - radius
+    const dx = Math.sqrt(radius * radius - dy * dy)
+    const left = roundCell(cx - dx)
+    const top = roundCell(cy + (i * pitch - radius) / 2)
+    return (
+      <Box
+        position="absolute"
+        left={left}
+        top={top}
+        width={roundCell(roundCell(cx + dx) - left)}
+        height={roundCell(roundCell(cy + ((i + 1) * pitch - radius) / 2) - top)}
+        backgroundColor={colour}
+      />
+    )
+  })
 }
 
+// a round white knob in a thin ring of the bar's rest colour
+const thumb = (Box: ClientElements['Box'], cx: number, cy: number, ring: string) => [
+  ...disc(Box, cx, cy, KNOB + 0.12, 19, ring),
+  ...disc(Box, cx, cy, KNOB, 17, '#f4f5f6'),
+]
+
+// the bar with round ends: rest the whole way, fill from `from` to `to`
+function bar(Box: ClientElements['Box'], left: number, right: number, from: number, to: number, mid: number, fill: string, rest: string) {
+  const r = BAR
+  const edge = (x: number, colour: string) => disc(Box, x, mid, r, 5, colour)
+  const strip = (x0: number, x1: number, colour: string) => (
+    <Box position="absolute" left={roundCell(x0)} top={roundCell(mid - BAR / 2)} width={roundCell(Math.max(0, x1 - x0))} height={BAR} backgroundColor={colour} />
+  )
+  return [
+    ...edge(left, from <= left + 0.01 ? fill : rest),
+    ...edge(right, to >= right - 0.01 ? fill : rest),
+    strip(left, right, rest),
+    strip(from, to, fill),
+  ]
+}
 
 // step: the value snaps to whole steps from low while it is dragged. fill,
 // rest: the colours of the bar before and after the thumb.
@@ -59,7 +77,8 @@ const SETTLE_MS = 1500
 
 // columns kept at the right for the number
 const LABEL = 5
-const BAR = 0.3
+const BAR = 0.28
+const KNOB = 0.95
 
 // Whether a slider is held, kept here and not only in the instance's state: a
 // move can arrive before the state set on `down` is, and without its button.
@@ -117,20 +136,21 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
   const fillFrom = props.centre === true ? Math.min(zero, at) : TRACK_INSET
   const fillTo = props.centre === true ? Math.max(zero, at) : at
 
+  const right = TRACK_INSET + width
+
   // labelled: the name and the value on the top row, the bar below
   if (props.label !== undefined) {
-    const mid = rows - 0.9
+    const mid = rows - 1
     return (
       <Box position="relative" width={columns} height={rows}>
-        <Box position="absolute" left={0} top={0} width={columns - LABEL - 1} height={1}>
+        <Box position="absolute" left={0} top={0} width={columns - LABEL - 2} height={1}>
           <Text wrap="truncate-end">{props.label}</Text>
         </Box>
-        <Box position="absolute" left={columns - LABEL - 4} top={0} width={LABEL + 4} height={1} justifyContent="flex-end">
+        <Box position="absolute" left={columns - LABEL - 6} top={0} width={LABEL + 5} height={1} justifyContent="flex-end">
           <Text dimColor tabular>{text}</Text>
         </Box>
-        <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={width} height={BAR} backgroundColor={props.rest} />
-        <Box position="absolute" left={roundCell(fillFrom)} top={roundCell(mid - BAR / 2)} width={roundCell(fillTo - fillFrom)} height={BAR} backgroundColor={props.fill} />
-        {thumb(Box, at, mid, props.fill)}
+        {bar(Box, TRACK_INSET, right, fillFrom, fillTo, mid, props.fill, props.rest)}
+        {thumb(Box, at, mid, props.rest)}
       </Box>
     )
   }
@@ -138,10 +158,9 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
 
   return (
     <Box position="relative" width={columns} height={rows}>
-      <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={width} height={BAR} backgroundColor={props.rest} />
-      <Box position="absolute" left={roundCell(fillFrom)} top={roundCell(mid - BAR / 2)} width={roundCell(fillTo - fillFrom)} height={BAR} backgroundColor={props.fill} />
-      {thumb(Box, at, mid, props.fill)}
-      <Box position="absolute" left={columns - LABEL} top={mid - 0.5} width={LABEL} height={1} justifyContent="flex-end">
+      {bar(Box, TRACK_INSET, right, fillFrom, fillTo, mid, props.fill, props.rest)}
+      {thumb(Box, at, mid, props.rest)}
+      <Box position="absolute" left={columns - LABEL} top={mid - 0.5} width={LABEL - 1} height={1} justifyContent="flex-end">
         <Text dimColor>{text}</Text>
       </Box>
     </Box>
