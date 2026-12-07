@@ -1092,9 +1092,9 @@ export const register: Register = on => {
         const peek = data.peek
         await update($, view, (old): PaneView => ({ ...old, peek }))
       }
-      if (typeof picked === 'string' && LOOKS.some(l => l.id === picked)) {
+      if (typeof picked === 'string' && /^[tpr]:/.test(picked)) {
         await update($, view, (old): PaneView => ({ ...old, peek: '' }))
-        await pickLook($, `t:${picked}`)
+        await pickLook($, picked)
       }
       return next(e)
     }
@@ -1561,64 +1561,59 @@ export const register: Register = on => {
         />
       )
     }
-    // a template under the pointer among the tiles shows in the strip
-    const peek = LOOKS.find(l => l.id === shownNow.peek)
-    const shownLook =
-      peek === undefined
-        ? now
-        : { look: peek.id, colors: rainColours(now.colors), knobs: { ...peek.knobs, ...prefs(now.knobs) } }
-    // what each preset would show, laid over the strip and shown while the
-    // pointer is on its row (a hover group, drawn by the surface alone)
-    const presetLooks: { value: string; scope: string; s: Pick<DriftSettings, 'look' | 'colors' | 'knobs'> }[] = [
-      ...READY.map((r, i) => ({
+    // Every look to pick, in one grid: the templates (`t:<id>`), the ready-made
+    // presets (`r:<name>`) and the person's own (`p:<name>`), each with what it
+    // would show; a ready-made preset, like a template, keeps the sharks and
+    // water as they are set.
+    const choices: { value: string; name: string; s: Pick<DriftSettings, 'look' | 'colors' | 'knobs'> }[] = [
+      ...LOOKS.map(l => ({
+        value: `t:${l.id}`,
+        name: l.name,
+        s: { look: l.id, colors: rainColours(now.colors), knobs: { ...l.knobs, ...prefs(now.knobs) } },
+      })),
+      ...READY.map(r => ({
         value: `r:${r.name}`,
-        scope: `drift-ready-${i}`,
+        name: r.name,
         s: { look: r.look, knobs: { ...r.knobs, ...prefs(now.knobs) }, colors: { ...r.colors, ...rainColours(now.colors) } },
       })),
-      ...now.presets.map((p, i) => ({ value: `p:${p.name}`, scope: `drift-own-${i}`, s: p })),
+      ...now.presets.map(p => ({ value: `p:${p.name}`, name: p.name, s: p })),
     ]
-    const scopeOf = (value: string) => presetLooks.find(p => p.value === value)?.scope
-    const preview =
-      Client === undefined ? undefined : (
-        <Box key="preview-stack" position="relative" flexDirection="column">
-          {previewOf('preview', shownLook, false)}
-          {presetLooks.map(p => (
-            <Box
-              key={`peek-${p.scope}`}
-              position="absolute"
-              top={0}
-              left={0}
-              width="100%"
-              display="none"
-              hover={{ scope: p.scope, display: 'flex' }}
-            >
-              {previewOf(`preview-${p.scope}`, p.s, true)}
-            </Box>
-          ))}
-        </Box>
-      )
+    const current = preset !== undefined ? `p:${preset.name}` : ready !== undefined ? `r:${ready.name}` : `t:${look.id}`
+    // the look under the pointer shows in the strip until the pointer leaves
+    const peek = choices.find(c => c.value === shownNow.peek && c.value !== current)
+    const preview = previewOf('preview', peek?.s ?? now, false)
 
-    const tiles =
+    const grid =
       Client !== undefined ? (
         <Client
           key="tiles"
           module="./tiles.tsx"
           props={{
-            tiles: LOOKS.map(l => ({ id: l.id, name: l.name.replace(/\s*\(.*\)$/, ''), page: l.anchors['surface-0'] ?? l.colors.page, ink: l.colors.glyph })),
-            on: look.id,
+            tiles: choices.map(c => {
+              const colours = paintOf(c.s)
+              return {
+                id: c.value,
+                name: c.name.replace(/\s*\(.*\)$/, ''),
+                page: colours.page,
+                ink: colours.glyph,
+                light: colours.light,
+                shark: colours.shark,
+              }
+            }),
+            on: current,
             accent: look.accent,
             line: isDark ? '#3a3a44' : '#c9ccd4',
           }}
           width="100%"
-          height={3}
+          height={Math.ceil(Math.ceil(choices.length / 5) * 3.6 - 0.6)}
         />
       ) : (
         <Select
           key="look"
           label=""
-          value={look.id}
-          options={LOOKS.map(l => ({ value: l.id, label: l.name }))}
-          onSelect={v => void pick(`t:${v}`)}
+          value={current}
+          options={choices.map(c => ({ value: c.value, label: c.name }))}
+          onSelect={v => void pick(v)}
         />
       )
 
@@ -1650,33 +1645,6 @@ export const register: Register = on => {
       </Box>
     )
 
-    // a preset: its name, and at the right three of its colours; the one in use
-    // in the accent. While the pointer is on a row the strip shows its look.
-    const presetRow = (value: string, name: string, p: Pick<Preset, 'look' | 'colors'>, isOn: boolean, own: boolean) => {
-      const c = paintOf(p)
-      const scope = scopeOf(value)
-      return (
-        <Box
-          key={`preset-${value}`}
-          flexDirection="row"
-          alignItems="center"
-          gap={1}
-          paddingX={1}
-          {...(scope !== undefined ? { hover: { scope } } : {})}
-        >
-          <Button key={`pick-${value}`} plain onPress={() => void (isOn ? undefined : pick(value))}>
-            <Text bold={isOn} color={isOn ? look.accent : undefined}>
-              {name}
-            </Text>
-            {own && <Text dimColor size="footnote">{'  ваш'}</Text>}
-          </Button>
-          <Box flexGrow={1} />
-          <Text backgroundColor={c.page}>{' '}</Text>
-          <Text backgroundColor={c.glyph}>{' '}</Text>
-          <Text backgroundColor={c.shark}>{' '}</Text>
-        </Box>
-      )
-    }
     // under the own preset in use: its name to change, and the way to delete it
     const ownTools =
       preset === undefined ? undefined : now.naming === 'delete' ? (
@@ -1699,16 +1667,6 @@ export const register: Register = on => {
           </Box>
         </Box>
       )
-    const presetList = (
-      <Box key="presets" flexDirection="column">
-        {READY.map(p => presetRow(`r:${p.name}`, p.name, p, ready?.name === p.name, false))}
-        {now.presets.flatMap(p => [
-          presetRow(`p:${p.name}`, p.name, p, preset?.name === p.name, true),
-          ...(preset?.name === p.name && ownTools !== undefined ? [ownTools] : []),
-        ])}
-      </Box>
-    )
-
     // where the look is in force, and the ways to move it
     const scopeBlock =
       where === 'own' ? (
@@ -1779,10 +1737,9 @@ export const register: Register = on => {
         </Text>
         {preview}
         {changes}
-        {label('look', 'Основа')}
-        {tiles}
-        {label('presets', 'Набор')}
-        {presetList}
+        {label('look', 'Вид')}
+        {grid}
+        {ownTools}
         {!changed && (naming ?? (
           <Box key="new-preset" flexDirection="row">
             <Button key="new" plain label="Новый набор из текущего" onPress={() => void open('new')} />

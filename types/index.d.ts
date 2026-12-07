@@ -91,8 +91,9 @@ export type Scope = 'shared' | 'own'
 // the tab shown (both kept for older versions' panes); the section open in
 // place of the first screen ('' or none for the first screen, see
 // register.tsx's SECTIONS), and whether the second shark's colours are shown
-// when the sharks are coloured apart; the template whose tile the pointer is
-// on, shown in the preview ('' or none for the look as it stands).
+// when the sharks are coloured apart; the look whose tile the pointer is on
+// (`t:`, `r:` or `p:` and its id), shown in the preview ('' or none for the
+// look as it stands).
 export type PaneView = {
   open: Part | ''
   sharkMore: boolean
