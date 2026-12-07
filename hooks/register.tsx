@@ -1148,10 +1148,10 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The settings pane. Its first screen: the look as it stands (a live strip of
-  // the sea), the template under it, the presets, where the look is in force,
-  // and the three sections, each with a line of what it holds now. A section
-  // opens in place of the first screen, with the way back at its top. Each
+  // The settings pane: the look as it stands (a live strip of the sea), every
+  // look to pick in one grid, where the look is in force, and the three
+  // sections, each with a line of what it holds now. A press on a section's
+  // row unfolds its knobs under it, one section at a time. Each
   // colour sits in the section of what it paints, and its picker unfolds under
   // its row.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -1403,25 +1403,8 @@ export const register: Register = on => {
 
     // ---- a section ----
 
-    const header = (title: string, beta = false) => (
-      <Box key="section-head" flexDirection="column" gap="xs">
-        <Box flexDirection="row">
-          <Button key="back" plain label="‹ Drift" onPress={() => void unfold({ section: '', open: '' })} />
-        </Box>
-        <Box flexDirection="row" alignItems="flex-end" gap={1}>
-          <Text size="title" weight="semibold">
-            {title}
-          </Text>
-          {beta && (
-            <Text dimColor size="footnote">
-              бета
-            </Text>
-          )}
-        </Box>
-      </Box>
-    )
-
-    if (section === 'sharks') {
+    // the sections' knobs, unfolded under their rows
+    const sharksBody = () => {
       const paired = sharks === 2 && now.knobs.pair >= 0.5
       const second = paired && shownNow.second === true
       const headPart = partOf(second ? 'shark2' : 'shark')
@@ -1429,8 +1412,7 @@ export const register: Register = on => {
       const from = now.knobs.tailFrom
       const to = now.knobs.tailTo
       return (
-        <Box flexDirection="column" gap={1}>
-          {header('Акулы')}
+        <Box key="body-sharks" flexDirection="column" gap={1}>
           {field(
             'sharks',
             'Сколько',
@@ -1473,10 +1455,9 @@ export const register: Register = on => {
       )
     }
 
-    if (section === 'water') {
+    const waterBody = () => {
       return (
-        <Box flexDirection="column" gap={1}>
-          {header('Вода и поле')}
+        <Box key="body-water" flexDirection="column" gap={1}>
           {label('colours', 'Цвета')}
           {column('colours', [
             colorRow(partOf('page'), 'и подложка под чатом'),
@@ -1512,12 +1493,10 @@ export const register: Register = on => {
       )
     }
 
-    if (section === 'rain') {
+    const rainBody = () => {
       const raining = now.knobs.rain >= 0.5
       return (
-        <Box flexDirection="column" gap={1}>
-          {header('Дождь', true)}
-          {toggle('rain', 'Идёт дождь')}
+        <Box key="body-rain" flexDirection="column" gap={1}>
           {!raining && note('rain-off', 'Идёт слева и справа от текста, не задевая ни текст, ни акул.')}
           {raining && label('colours', 'Цвета')}
           {raining && column('colours', [colorRow(partOf('drops')), colorRow(partOf('rings'))])}
@@ -1702,28 +1681,37 @@ export const register: Register = on => {
         </Box>
       )
 
-    // a section's row: its name and what it holds now; the rain's with its switch
-    const nav = (to: Section, title: string, summary: string, extra?: RenderChildren) => (
-      <Box key={`nav-${to}`} flexDirection="row" alignItems="center" gap={1}>
-        <Box flexDirection="column" flexGrow={1}>
-          <Box flexDirection="row" alignItems="flex-end" gap={1}>
-            <Button key={`go-${to}`} plain onPress={() => void unfold({ section: to, open: '' })}>
-              <Text weight="medium">{title}</Text>
-            </Button>
-            {to === 'rain' && (
-              <Text dimColor size="footnote">
-                бета
-              </Text>
-            )}
+    // A section's row: its name and what it holds now, the whole of it a
+    // button that unfolds the section's knobs under it, and folds them away
+    // again; the rain's row with its switch.
+    const nav = (to: Section, title: string, summary: string, body: () => RenderChildren, extra?: RenderChildren) => {
+      const isOpen = section === to
+      const flip = () => void unfold({ section: isOpen ? '' : to, open: '' })
+      return (
+        <Box key={`nav-${to}`} flexDirection="column" gap={1}>
+          <Box key={`nav-row-${to}`} flexDirection="row" alignItems="center" gap={1}>
+            <Box flexDirection="column" flexGrow={1}>
+              <Box flexDirection="row" alignItems="flex-end" gap={1}>
+                <Button key={`go-${to}`} plain label={title} onPress={flip} />
+                {to === 'rain' && (
+                  <Text dimColor size="footnote">
+                    бета
+                  </Text>
+                )}
+              </Box>
+              {!isOpen && <Button key={`go-${to}-summary`} plain dimColor label={summary} onPress={flip} />}
+            </Box>
+            {extra}
+            <Button key={`go-${to}-chevron`} plain dimColor label={isOpen ? '⌃' : '⌄'} onPress={flip} />
           </Box>
-          <Text dimColor size="footnote">
-            {summary}
-          </Text>
+          {isOpen && (
+            <Box key={`nav-body-${to}`} flexDirection="column" paddingLeft={1} paddingBottom={1}>
+              {body()}
+            </Box>
+          )}
         </Box>
-        {extra}
-        <Button key={`go-${to}-chevron`} plain dimColor label="›" onPress={() => void unfold({ section: to, open: '' })} />
-      </Box>
-    )
+      )
+    }
     const k = now.knobs
     const rainSwitch =
       Client !== undefined ? (
@@ -1746,18 +1734,20 @@ export const register: Register = on => {
           </Box>
         ))}
         {scopeBlock}
-        <Box key="sections" flexDirection="column" gap="sm" paddingTop={1}>
+        <Box key="sections" flexDirection="column" gap={1} paddingTop={1}>
           {nav(
             'water',
             'Вода и поле',
             [`рябь ${k.ripple.toFixed(1)}`, k.style >= 0.5 ? 'блоки' : 'символы', ...(k.bubbles >= 0.5 ? ['пузыри'] : []), ...(k.kelp >= 0.5 ? ['водоросли'] : [])].join(' · '),
+            waterBody,
           )}
           {nav(
             'sharks',
             'Акулы',
             sharks === 0 ? 'нет' : [sharks === 1 ? 'одна' : 'две', glass ? 'стекло' : 'символами', `скорость ${k.swim.toFixed(1)}`].join(' · '),
+            sharksBody,
           )}
-          {nav('rain', 'Дождь', k.rain >= 0.5 ? `густота ${Math.round(k.rainDensity)} · ${k.rainSplash >= 0.5 ? 'со всплесками' : 'без всплесков'}` : 'выключен', rainSwitch)}
+          {nav('rain', 'Дождь', k.rain >= 0.5 ? `густота ${Math.round(k.rainDensity)} · ${k.rainSplash >= 0.5 ? 'со всплесками' : 'без всплесков'}` : 'выключен', rainBody, rainSwitch)}
         </Box>
       </Box>
     )
