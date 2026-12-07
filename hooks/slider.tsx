@@ -35,6 +35,9 @@ function thumb(Box: ClientElements['Box'], cx: number, cy: number, colour: strin
 
 // step: the value snaps to whole steps from low while it is dragged. fill,
 // rest: the colours of the bar before and after the thumb.
+// label: drawn over the bar at the left, the value over it at the right (the
+// region then wants three rows); unit: after the value; centre: the bar fills
+// from 0 to the thumb, for a knob that runs either side of 0.
 export type SliderProps = {
   value: number
   low: number
@@ -42,6 +45,9 @@ export type SliderProps = {
   step: number
   fill: string
   rest: string
+  label?: string
+  unit?: string
+  centre?: boolean
 }
 // value: where the slider was dragged to; from: the props' value then, so a
 // change from elsewhere (a button, a template) wins over it
@@ -65,7 +71,8 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
   const span = props.high - props.low
   const columns = surface.columns > 0 ? surface.columns : 23
   const rows = surface.rows > 0 ? surface.rows : 2
-  const width = Math.max(1, columns - LABEL - 2 * TRACK_INSET)
+  // a labelled slider has the whole width for its bar
+  const width = Math.max(1, columns - (props.label !== undefined ? 0 : LABEL) - 2 * TRACK_INSET)
 
   surface.onPointer(event => {
     if (event.type === 'down') {
@@ -104,15 +111,38 @@ const Slider: ClientModule<SliderProps, Dragged> = (props, surface) => {
   const shown = fresh && dragged.from === props.value ? dragged.value : props.value
   const share = span > 0 ? Math.min(1, Math.max(0, (shown - props.low) / span)) : 0
   const at = TRACK_INSET + share * width
+  const digits = props.step >= 1 ? 0 : Math.abs(props.step * 10 - Math.round(props.step * 10)) < 1e-6 ? 1 : 2
+  const text = `${shown < 0 ? '−' : ''}${Math.abs(shown).toFixed(digits)}${props.unit ?? ''}`
+  const zero = span > 0 ? TRACK_INSET + Math.min(1, Math.max(0, -props.low / span)) * width : TRACK_INSET
+  const fillFrom = props.centre === true ? Math.min(zero, at) : TRACK_INSET
+  const fillTo = props.centre === true ? Math.max(zero, at) : at
+
+  // labelled: the name and the value on the top row, the bar below
+  if (props.label !== undefined) {
+    const mid = rows - 0.9
+    return (
+      <Box position="relative" width={columns} height={rows}>
+        <Box position="absolute" left={0} top={0} width={columns - LABEL - 1} height={1}>
+          <Text wrap="truncate-end">{props.label}</Text>
+        </Box>
+        <Box position="absolute" left={columns - LABEL - 4} top={0} width={LABEL + 4} height={1} justifyContent="flex-end">
+          <Text dimColor tabular>{text}</Text>
+        </Box>
+        <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={width} height={BAR} backgroundColor={props.rest} />
+        <Box position="absolute" left={roundCell(fillFrom)} top={roundCell(mid - BAR / 2)} width={roundCell(fillTo - fillFrom)} height={BAR} backgroundColor={props.fill} />
+        {thumb(Box, at, mid, props.fill)}
+      </Box>
+    )
+  }
   const mid = rows / 2
 
   return (
     <Box position="relative" width={columns} height={rows}>
       <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={width} height={BAR} backgroundColor={props.rest} />
-      <Box position="absolute" left={TRACK_INSET} top={roundCell(mid - BAR / 2)} width={roundCell(at - TRACK_INSET)} height={BAR} backgroundColor={props.fill} />
+      <Box position="absolute" left={roundCell(fillFrom)} top={roundCell(mid - BAR / 2)} width={roundCell(fillTo - fillFrom)} height={BAR} backgroundColor={props.fill} />
       {thumb(Box, at, mid, props.fill)}
       <Box position="absolute" left={columns - LABEL} top={mid - 0.5} width={LABEL} height={1} justifyContent="flex-end">
-        <Text dimColor>{shown.toFixed(props.step >= 1 ? 0 : Math.abs(props.step * 10 - Math.round(props.step * 10)) < 1e-6 ? 1 : 2)}</Text>
+        <Text dimColor>{text}</Text>
       </Box>
     </Box>
   )

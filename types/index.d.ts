@@ -88,8 +88,18 @@ export type Scope = 'shared' | 'own'
 
 // What the settings pane has unfolded in this session: the part whose colour
 // picker is open ('' for none), the sharks' extra knobs and the rain's, and
-// the tab shown (see register.tsx's TABS).
-export type PaneView = { open: Part | ''; sharkMore: boolean; rainMore?: boolean; tab?: string }
+// the tab shown (both kept for older versions' panes); the section open in
+// place of the first screen ('' or none for the first screen, see
+// register.tsx's SECTIONS), and whether the second shark's colours are shown
+// when the sharks are coloured apart.
+export type PaneView = {
+  open: Part | ''
+  sharkMore: boolean
+  rainMore?: boolean
+  tab?: string
+  section?: string
+  second?: boolean
+}
 
 declare module 'claude-code' {
   interface PluginState {

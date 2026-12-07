@@ -510,8 +510,8 @@ const SWIM = dial('swim', 'Скорость', 0, 2.5, 0.1)
 const GLOW = dial('glow', 'Яркость', 0.5, 1.5, 0.05)
 const RIM = dial('rim', 'Кромка', 0, 2, 0.1)
 const SHEEN = dial('sheen', 'Переливы', 0, 1, 0.1)
-const BRIGHT = dial('bright', 'Яркость', 0.5, 1.5, 0.05)
-const SHADE = dial('shade', 'За текстом', 0, 1, 0.1)
+const BRIGHT = dial('bright', 'Яркость поля', 0.5, 1.5, 0.05)
+const SHADE = dial('shade', 'Видно за текстом', 0, 1, 0.1)
 const OUTLINE = dial('outline', 'Контур', 0, 2, 0.1)
 const RIPPLE = dial('ripple', 'Рябь', 0, 2, 0.1)
 const SPLASH = dial('splash', 'Всплеск', 0, 2, 0.1)
@@ -520,10 +520,10 @@ const GLINT = dial('glint', 'Блик', 0, 1, 0.05)
 const LIGHT = dial('light', 'Сила света', 0, 2, 0.1)
 const DENSITY = dial('rainDensity', 'Густота', 4, 60, 1)
 const LEAN = dial('rainLean', 'Наклон', -1, 1, 0.1)
-const LENGTH = dial('rainLength', 'Длина', 0, 6, 1)
-const RING_SIZE = dial('ringSize', 'Радиус', 0, 120, 2)
-const RING_TIME = dial('ringTime', 'Затухание', 0.15, 0.8, 0.05)
-const STIR = dial('rainStir', 'Волны', 0, 1, 0.05)
+const LENGTH = dial('rainLength', 'Длина струй', 0, 6, 1)
+const RING_SIZE = dial('ringSize', 'Радиус колец', 0, 120, 2)
+const RING_TIME = dial('ringTime', 'Затухание колец', 0.15, 0.8, 0.05)
+const STIR = dial('rainStir', 'Волны от капель', 0, 1, 0.05)
 const DIALS = [
   SWIM, GLOW, RIM, SHEEN, OUTLINE, BRIGHT, SHADE, RIPPLE, SPLASH, PACE, GLINT, LIGHT,
   DENSITY, LEAN, LENGTH, RING_SIZE, RING_TIME, STIR,
@@ -541,20 +541,6 @@ const START: DriftSettings = {
   naming: '',
 }
 const settings = atom({ plugin: 'ascii-drift', key: 'settings' } as const, START)
-
-// the pane's tabs, the first shown until another is picked
-const TABS = [
-  { id: 'colors', label: 'Цвета' },
-  { id: 'sharks', label: 'Акулы' },
-  { id: 'water', label: 'Вода' },
-  { id: 'rain', label: 'Дождь' },
-  { id: 'glyphs', label: 'Символы' },
-] as const
-
-// A 38-column pane leaves 34 columns inside the frame and its padding.
-const FORM_COLUMNS = 34
-const LABEL_COLUMNS = 10
-const CONTROL_COLUMNS = FORM_COLUMNS - LABEL_COLUMNS - 1
 
 // The knobs as drift.ts's `values` takes them: a shader takes 8 numbers, so
 // most hold two (see drift.ts). The colours and the sharks' newer knobs go in
@@ -846,6 +832,145 @@ const rejoin = async ($: Api) => {
   await $.theme.set(themeOf(now))
 }
 
+// ---- the pane's own helpers ----
+
+// the parts of $ the pane's changes call
+type Both = Api & Parameters<typeof update>[0]
+
+// a change kept at once, and the theme redone when the look's colours moved;
+// big: a whole change of the look, which draws the atlas anew
+const applyTo = async ($: Both, fn: (old: DriftSettings) => DriftSettings, retheme = false, big = false) => {
+  const next = await edit($, fn)
+  await keep($, next)
+
+  if (big) {
+    await freeze($, next)
+  }
+  if (retheme) {
+    await $.theme.set(themeOf(next))
+  }
+  return next
+}
+
+// a template (`t:<id>`), a ready-made preset (`r:<name>`) or the person's own
+// (`p:<name>`) picked
+const pickLook = async ($: Both, value: string) => {
+  const name = value.slice(2)
+  const now = whole(await read($, settings))
+
+  if (value.startsWith('p:')) {
+    const p = now.presets.find(p => p.name === name)
+
+    if (p !== undefined) {
+      await applyTo($, old => ({ ...old, look: p.look, knobs: p.knobs, colors: p.colors, preset: p.name, ready: '', naming: '' }), true, true)
+    }
+    return
+  }
+  if (value.startsWith('r:')) {
+    const r = READY.find(p => p.name === name)
+
+    if (r !== undefined) {
+      // like a template, it keeps the sharks and water as they are set
+      await applyTo(
+        $,
+        old => ({
+          ...old,
+          look: r.look,
+          knobs: { ...r.knobs, ...prefs(old.knobs) },
+          colors: { ...r.colors, ...rainColours(old.colors) },
+          preset: '',
+          ready: r.name,
+          naming: '',
+        }),
+        true,
+        true,
+      )
+    }
+    return
+  }
+  const t = lookOf(name)
+  // a template brings its colours and its knobs, keeping the sharks and water
+  await applyTo(
+    $,
+    old => ({
+      ...old,
+      look: t.id,
+      knobs: { ...t.knobs, ...prefs(old.knobs) },
+      colors: rainColours(old.colors),
+      preset: '',
+      ready: '',
+      naming: '',
+    }),
+    true,
+    true,
+  )
+}
+
+// the knobs a switch in the pane turns on and off
+const SWITCHES = ['rain', 'rainSplash', 'bubbles', 'kelp'] as const
+
+// What the pane calls each part and knob when it lists what has changed.
+const PART_WORDS: Record<Part, string> = {
+  page: 'фон',
+  glyph: 'символы',
+  light: 'свет',
+  shark: 'голова',
+  tail: 'хвост',
+  shark2: 'голова второй',
+  tail2: 'хвост второй',
+  drops: 'капли',
+  rings: 'кольца',
+}
+const KNOB_WORDS: Record<keyof Knobs, string> = {
+  mode: 'акулы',
+  ripple: 'рябь',
+  splash: 'всплеск',
+  pace: 'темп',
+  shade: 'видно за текстом',
+  bright: 'яркость поля',
+  glint: 'блик',
+  palette: 'палитра',
+  swim: 'скорость акул',
+  light: 'сила света',
+  outline: 'контур',
+  sheen: 'переливы',
+  tailFrom: 'переход',
+  tailTo: 'переход',
+  glow: 'яркость акул',
+  rim: 'кромка',
+  pair: 'окраска',
+  rain: 'дождь',
+  rainDensity: 'густота',
+  rainLean: 'наклон',
+  rainLength: 'длина струй',
+  rainSplash: 'всплески',
+  ringSize: 'радиус колец',
+  ringTime: 'затухание колец',
+  rainStir: 'волны от капель',
+  style: 'вид поля',
+  bubbles: 'пузыри',
+  kelp: 'водоросли',
+}
+// what differs from what the settings stand on, in words, each once
+const changesOf = (s: DriftSettings): string[] => {
+  const source = sourceOf(s)
+  const a = paintOf(s)
+  const b = paintOf({ ...s, look: source.look, colors: source.colors })
+  const words = [
+    ...(source.look !== s.look ? ['основа'] : []),
+    ...PARTS.filter(({ key }) => a[key] !== b[key]).map(({ key }) => PART_WORDS[key]),
+    ...KEYS.filter(key => Math.abs(source.knobs[key] - s.knobs[key]) > 1e-6).map(key => KNOB_WORDS[key]),
+  ]
+  return [...new Set(words)]
+}
+const changesText = (words: string[]) =>
+  words.length <= 3 ? words.join(', ') : `${words.slice(0, 3).join(', ')} и ещё ${words.length - 3}`
+
+// the pane's sections, opened from its first screen
+const SECTIONS = ['water', 'sharks', 'rain'] as const
+type Section = (typeof SECTIONS)[number]
+const sectionOf = (v: unknown): Section | '' => (SECTIONS.find(s => s === v) ?? '')
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // this session's own look, or the shared one as last set from any session
@@ -949,6 +1074,8 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'drift' }, async $ => {
+    // the pane opens on its first screen
+    await update($, view, (old): PaneView => ({ ...old, section: '', open: '' }))
     await $.ui.open({ id: PANE, title: 'ASCII drift' })
     return { text: 'Настройки темы открыты.' }
   })
@@ -956,6 +1083,22 @@ export const register: Register = on => {
   // a slider moved or a colour was picked: drawn at once, kept once let go
   on('ui.message', async ($, e, next) => {
     const data = e.data as { value?: unknown; isDone?: unknown; hex?: unknown; from?: unknown; to?: unknown } | null
+    // a template's tile pressed, or a switch flipped
+    if (e.element === 'tiles') {
+      const picked = (e.data as { look?: unknown } | null)?.look
+      if (typeof picked === 'string' && LOOKS.some(l => l.id === picked)) {
+        await pickLook($, `t:${picked}`)
+      }
+      return next(e)
+    }
+    const flip = SWITCHES.find(key => `switch-${key}` === e.element)
+    const flipped = (e.data as { on?: unknown } | null)?.on
+
+    if (flip !== undefined && typeof flipped === 'boolean') {
+      await aimKnob($, flip)
+      await applyTo($, old => ({ ...old, knobs: { ...old.knobs, [flip]: flipped ? 1 : 0 } }))
+      return next(e)
+    }
     const part = PARTS.find(p => `picker-${p.key}` === e.element)
     const hex = hexOf(data?.hex)
 
@@ -998,10 +1141,17 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The settings pane. Its first screen: the look as it stands (a live strip of
+  // the sea), the template under it, the presets, where the look is in force,
+  // and the three sections, each with a line of what it holds now. A section
+  // opens in place of the first screen, with the way back at its top. Each
+  // colour sits in the section of what it paints, and its picker unfolds under
+  // its row.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const els = $.ui.resolve(e)
     const { Box, Text, Button, Select, Input } = els
-    // the desktop app draws sliders and colour pickers; elsewhere buttons alone
+    // the desktop app draws sliders, switches and colour pickers; elsewhere
+    // buttons alone
     const Client = 'Client' in els ? els.Client : undefined
     const now = whole(await read($, settings))
     const where = await read($, scope)
@@ -1015,83 +1165,18 @@ export const register: Register = on => {
     const glass = now.knobs.mode >= 3 ? 1 : 0
     const changed = isChanged(now)
     const preset = now.presets.find(p => p.name === now.preset)
+    const ready = READY.find(p => p.name === now.ready)
+    const section = sectionOf(shownNow.section)
+    const isDark = look.mode === 'dark'
 
-    // a change kept at once, and the theme redone when the look's colours moved
-    // big: a whole change of the look, which draws the atlas anew
-    const apply = async (fn: (old: DriftSettings) => DriftSettings, retheme = false, big = false) => {
-      const next = await edit($, fn)
-      await keep($, next)
-
-      if (big) {
-        await freeze($, next)
-      }
-
-      if (retheme) {
-        await $.theme.set(themeOf(next))
-      }
-      return next
-    }
+    const apply = (fn: (old: DriftSettings) => DriftSettings, retheme = false, big = false) => applyTo($, fn, retheme, big)
     const change = async (patch: Partial<Knobs>) => {
       for (const key of Object.keys(patch) as (keyof Knobs)[]) {
         await aimKnob($, key)
       }
       return apply(old => ({ ...old, knobs: { ...old.knobs, ...patch } }))
     }
-
-    // the picker holds templates as `t:<id>`, ready-made presets as `r:<name>`
-    // and the person's own as `p:<name>`
-    const pick = (value: string) => {
-      const name = value.slice(2)
-
-      if (value.startsWith('p:')) {
-        const p = now.presets.find(p => p.name === name)
-
-        if (p !== undefined) {
-          return apply(
-            old => ({ ...old, look: p.look, knobs: p.knobs, colors: p.colors, preset: p.name, ready: '', naming: '' }),
-            true,
-            true,
-          )
-        }
-        return
-      }
-      if (value.startsWith('r:')) {
-        const r = READY.find(p => p.name === name)
-
-        if (r !== undefined) {
-          // like a template, it keeps the sharks and water as they are set
-          return apply(
-            old => ({
-              ...old,
-              look: r.look,
-              knobs: { ...r.knobs, ...prefs(old.knobs) },
-              colors: { ...r.colors, ...rainColours(old.colors) },
-              preset: '',
-              ready: r.name,
-              naming: '',
-            }),
-            true,
-            true,
-          )
-        }
-        return
-      }
-      const t = lookOf(name)
-      // a template brings its colours and its knobs, keeping the sharks and water
-      return apply(
-        old => ({
-          ...old,
-          look: t.id,
-          knobs: { ...t.knobs, ...prefs(old.knobs) },
-          colors: rainColours(old.colors),
-          preset: '',
-          ready: '',
-          naming: '',
-        }),
-        true,
-        true,
-      )
-    }
+    const pick = (value: string) => pickLook($, value)
     // back to what the settings stand on
     const revert = () =>
       apply(old => {
@@ -1102,34 +1187,33 @@ export const register: Register = on => {
     const save = () =>
       apply(old => ({
         ...old,
-        presets: old.presets.map(p =>
-          p.name === old.preset ? { ...p, look: old.look, knobs: old.knobs, colors: old.colors } : p,
-        ),
+        presets: old.presets.map(p => (p.name === old.preset ? { ...p, look: old.look, knobs: old.knobs, colors: old.colors } : p)),
       }))
-    const name = async (text: string) => {
+    const rename = async (text: string) => {
+      const typed = text.trim().slice(0, 40)
+
+      if (typed === '' || typed === now.preset) {
+        return
+      }
+      await apply(old => ({
+        ...old,
+        presets: old.presets
+          .filter(p => p.name !== typed || p.name === old.preset)
+          .map(p => (p.name === old.preset ? { ...p, name: typed } : p)),
+        preset: typed,
+        naming: '',
+      }))
+    }
+    // a new preset from the look as it stands; one of the same name gives way
+    const create = async (text: string) => {
       const typed = text.trim().slice(0, 40)
 
       if (typed === '') {
         return
       }
-      if (now.naming === 'rename') {
-        await apply(old => ({
-          ...old,
-          presets: old.presets
-            .filter(p => p.name !== typed || p.name === old.preset)
-            .map(p => (p.name === old.preset ? { ...p, name: typed } : p)),
-          preset: typed,
-          naming: '',
-        }))
-        return
-      }
-      // a new preset; one of the same name gives way to it
       await apply(old => ({
         ...old,
-        presets: [
-          ...old.presets.filter(p => p.name !== typed),
-          { name: typed, look: old.look, knobs: old.knobs, colors: old.colors },
-        ],
+        presets: [...old.presets.filter(p => p.name !== typed), { name: typed, look: old.look, knobs: old.knobs, colors: old.colors }],
         preset: typed,
         ready: '',
         naming: '',
@@ -1139,54 +1223,85 @@ export const register: Register = on => {
     const remove = () =>
       apply(old => ({ ...old, presets: old.presets.filter(p => p.name !== old.preset), preset: '', naming: '' }))
     const open = (naming: DriftSettings['naming']) => apply(old => ({ ...old, naming }))
+    const unfold = (patch: Partial<PaneView>) => update($, view, old => ({ ...old, ...patch }))
 
-    // the sliders in the look's own colours: its accent up to the knob
-    const sliderColours = { fill: look.accent, rest: look.mode === 'dark' ? '#34343e' : '#c9ccd4' }
+    // the controls in the look's own colours: its accent, and a quiet rest
+    const sliderColours = { fill: look.accent, rest: isDark ? '#34343e' : '#c9ccd4' }
 
-    const field = (key: string, label: string, control: RenderChildren) => (
-      <Box key={`field-${key}`} flexDirection="row" alignItems="center" gap={1}>
-        <Box width={LABEL_COLUMNS} flexShrink={0}>
-          <Text dimColor>{label}</Text>
-        </Box>
-        <Box width={CONTROL_COLUMNS} flexShrink={1} flexDirection="column">{control}</Box>
+    // ---- the pieces ----
+
+    const label = (key: string, text: string) => (
+      <Box key={`label-${key}`} paddingTop={1}>
+        <Text dimColor size="footnote" weight="semibold">
+          {text}
+        </Text>
       </Box>
     )
-    // a slider beside its name; where the surface draws none, − and + about
-    // the value
-    const slider = (d: Dial) =>
-      field(
-        `dial-${d.key}`,
-        d.label,
-        Client !== undefined ? (
-          <Client
-            key={`slider-${d.key}`}
-            module="./slider.tsx"
-            props={{ value: now.knobs[d.key], low: d.low, high: d.high, step: d.step, ...sliderColours }}
-            width="100%"
-            height={2}
-          />
-        ) : (
-          <Box key={`steps-${d.key}`} flexDirection="row" gap={1} alignItems="center">
-            <Button
-              key={`${d.key}-down`}
-              label="−"
-              onPress={() => change({ [d.key]: clampTo(d, now.knobs[d.key] - d.step) })}
-            />
-            <Text>{now.knobs[d.key].toFixed(d.step >= 1 ? 0 : 2)}</Text>
-            <Button
-              key={`${d.key}-up`}
-              label="+"
-              onPress={() => change({ [d.key]: clampTo(d, now.knobs[d.key] + d.step) })}
-            />
-          </Box>
-        ),
-      )
-    // a fold of the rarer knobs, drawn quiet
-    const more = (key: string, isOpen: boolean, onPress: () => void) => (
-      <Button key={key} plain dimColor label={isOpen ? '▾ Ещё настройки' : '▸ Ещё настройки'} onPress={onPress} />
+    const note = (key: string, text: string) => (
+      <Text key={`note-${key}`} dimColor size="footnote">
+        {text}
+      </Text>
     )
 
-    // back to the template's colour for one part
+    // a slider with its name and value over the bar; where the surface draws
+    // none, − and + about the value
+    const slider = (d: Dial, extra: { unit?: string; centre?: boolean } = {}) =>
+      Client !== undefined ? (
+        <Client
+          key={`slider-${d.key}`}
+          module="./slider.tsx"
+          props={{ value: now.knobs[d.key], low: d.low, high: d.high, step: d.step, ...sliderColours, label: d.label, ...extra }}
+          width="100%"
+          height={3}
+        />
+      ) : (
+        <Box key={`steps-${d.key}`} flexDirection="row" gap={1} alignItems="center">
+          <Box flexGrow={1}>
+            <Text>{d.label}</Text>
+          </Box>
+          <Button key={`${d.key}-down`} label="−" onPress={() => void change({ [d.key]: clampTo(d, now.knobs[d.key] - d.step) })} />
+          <Text>{now.knobs[d.key].toFixed(d.step >= 1 ? 0 : 2)}</Text>
+          <Button key={`${d.key}-up`} label="+" onPress={() => void change({ [d.key]: clampTo(d, now.knobs[d.key] + d.step) })} />
+        </Box>
+      )
+
+    // an on/off knob: its name and a switch at the right
+    const toggle = (key: (typeof SWITCHES)[number], text: string) => {
+      const isOn = now.knobs[key] >= 0.5
+      return (
+        <Box key={`toggle-${key}`} flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+          <Text>{text}</Text>
+          {Client !== undefined ? (
+            <Client key={`switch-${key}`} module="./switch.tsx" props={{ on: isOn, ...sliderColours }} width={5} height={1} />
+          ) : (
+            <Button key={`flip-${key}`} label={isOn ? 'Вкл' : 'Выкл'} onPress={() => void change({ [key]: isOn ? 0 : 1 })} />
+          )}
+        </Box>
+      )
+    }
+
+    // a choice of a few, as a row of buttons in one frame
+    const segments = (key: string, value: string, options: [string, string][], onSelect: (v: string) => unknown) => (
+      <Box key={`seg-${key}`} flexDirection="row" borderStyle="round" borderDimColor>
+        {options.map(([v, text]) => (
+          <Box key={`seg-${key}-${v}`} flexGrow={1} justifyContent="center">
+            <Button key={`seg-${key}-${v}-btn`} plain onPress={() => void (v === value ? undefined : onSelect(v))}>
+              <Text bold={v === value} dimColor={v !== value}>
+                {text}
+              </Text>
+            </Button>
+          </Box>
+        ))}
+      </Box>
+    )
+    const field = (key: string, text: string, control: RenderChildren) => (
+      <Box key={`field-${key}`} flexDirection="column" gap="xs">
+        <Text>{text}</Text>
+        {control}
+      </Box>
+    )
+
+    // back to what the part takes when none is picked
     const ownColour = async (part: Part) => {
       await aim($, slotOfPart(part))
       return apply(old => {
@@ -1195,7 +1310,7 @@ export const register: Register = on => {
         return { ...old, colors }
       }, part === 'page')
     }
-    // a colour typed as hex
+    // a colour typed as hex; the picker folds away once it is in
     const typeColour = async (part: Part, text: string) => {
       const hex = hexOf(text)
 
@@ -1204,437 +1319,438 @@ export const register: Register = on => {
         return
       }
       await aim($, slotOfPart(part))
-      return apply(old => ({ ...old, colors: { ...old.colors, [part]: hex } }), part === 'page')
+      await apply(old => ({ ...old, colors: { ...old.colors, [part]: hex } }), part === 'page')
+      await unfold({ open: '' })
     }
-    const unfold = (patch: Partial<PaneView>) => update($, view, old => ({ ...old, ...patch }))
 
-    // A part's colour: a button that folds its picker in and out, a square of
-    // the colour and its hex, and the way back to the template's; unfolded, the
-    // picker and a field to type a hex into.
-    const colorRow = (part: PartInfo) => {
+    // A part's colour: its square and name, which fold its picker in and out,
+    // and at the right its hex, or where it comes from when none is picked.
+    // Unfolded, in a frame: the picker, a field for a hex and the way back.
+    const colorRow = (part: PartInfo, hint?: string) => {
       const hex = paint[part.key]
       const isSet = now.colors[part.key] !== undefined
       const isOpen = shownNow.open === part.key
       const source = part.key === 'tail2' && now.colors.shark2 !== undefined ? 'Как голова' : part.source
-      return (
-        <Box key={`part-${part.key}`} flexDirection="column" gap={1}>
-          {field(
-            `colour-${part.key}`,
-            part.label,
-            <Box key={`colour-row-${part.key}`} flexDirection="row" justifyContent="space-between" alignItems="center">
-              <Button
-                key={`open-${part.key}`}
-                plain
-                onPress={() => {
-                  // the live colour is aimed at the part as its picker opens, so
-                  // the first drag shows at once
-                  if (!isOpen) {
-                    void aim($, slotOfPart(part.key))
-                  }
-                  void unfold({ open: isOpen ? '' : part.key })
-                }}
-              >
-                <Text backgroundColor={hex}>{'  '}</Text> <Text>{hex}</Text>
-                <Text dimColor>{isOpen ? ' ▾' : ' ▸'}</Text>
-              </Button>
-              {isSet && (
-                <Button key={`own-${part.key}`} plain dimColor label="Сброс" onPress={() => void ownColour(part.key)} />
-              )}
-            </Box>,
-          )}
-          {isOpen && !isSet && field(`source-${part.key}`, '', <Text dimColor size="footnote">{source}</Text>)}
-          {isOpen && Client !== undefined && (
-            <Client
-              key={`picker-${part.key}`}
-              module="./picker.tsx"
-              props={{ hex }}
-              width="100%"
-              height={6}
-            />
-          )}
-          {isOpen &&
-            field(
-              `hex-${part.key}`,
-              'Hex',
-              <Input
-                key={`hex-${part.key}-${hex}`}
-                label=""
-                placeholder="#1a2b3c"
-                submitLabel="ОК"
-                value={hex}
-                onSubmit={text => void typeColour(part.key, text)}
-              />,
-            )}
-        </Box>
-      )
-    }
-
-    // where the sharks shade from head to tail, drawn in their colours
-    // the second shark coloured apart: two of them, and the switch on
-    const paired = sharks === 2 && now.knobs.pair >= 0.5
-    const showSecondTail = paired && now.colors.tail2 !== undefined
-    const tailRange =
-      now.colors.tail === undefined && !showSecondTail ? undefined : (
-        <Box key="tail-range" flexDirection="column">
-          <Text dimColor>Переход</Text>
-          {Client !== undefined ? (
-            <Client
-              key="range-tail"
-              module="./range.tsx"
-              props={{
-                from: now.knobs.tailFrom,
-                to: now.knobs.tailTo,
-                head: showSecondTail ? paint.shark2 : paint.shark,
-                tail: showSecondTail ? paint.tail2 : paint.tail,
-              }}
-              width="100%"
-              height={2}
-            />
-          ) : (
-            <Text dimColor>{`${now.knobs.tailFrom.toFixed(2)} – ${now.knobs.tailTo.toFixed(2)}`}</Text>
-          )}
-          <Box flexDirection="row" justifyContent="space-between" paddingX={1}>
-            <Text dimColor size="footnote">Голова</Text>
-            <Text dimColor size="footnote">Хвост</Text>
-          </Box>
-        </Box>
-      )
-
-    // the rain's kind, from its lean and its streaks' length
-    const rainKind =
-      now.knobs.rainLength < 0.5
-        ? 'drops'
-        : Math.abs(now.knobs.rainLean - 1) < 0.05
-          ? 'right'
-          : Math.abs(now.knobs.rainLean + 1) < 0.05
-            ? 'left'
-            : Math.abs(now.knobs.rainLean) < 0.05
-              ? 'straight'
-              : 'own'
-    const pickRainKind = (kind: string) => {
-      const length = now.knobs.rainLength < 0.5 ? 3 : now.knobs.rainLength
-      return kind === 'drops'
-        ? change({ rainLength: 0 })
-        : kind === 'right'
-          ? change({ rainLean: 1, rainLength: length })
-          : kind === 'left'
-            ? change({ rainLean: -1, rainLength: length })
-            : kind === 'straight'
-              ? change({ rainLean: 0, rainLength: length })
-              : undefined
-    }
-
-    // Cards own the space between rows and the inset from the frame.
-    const group = (key: string, title: string | undefined, children: RenderChildren, hint?: string) => (
-      <Box key={`group-${key}`} flexDirection="column" gap="xs">
-        {title !== undefined && (
-          <Box key={`group-title-${key}`} paddingX={1}>
-            <Text dimColor size="footnote">
-              {title}
-            </Text>
-          </Box>
-        )}
-        <Box key={`group-card-${key}`} flexDirection="column" gap="sm" borderStyle="round" borderDimColor paddingX={1} paddingY={1}>
-          {children}
-        </Box>
-        {hint !== undefined && (
-          <Box key={`group-hint-${key}`} paddingX={1}>
-            <Text dimColor size="footnote">
-              {hint}
-            </Text>
-          </Box>
-        )}
-      </Box>
-    )
-    const groups = (...items: RenderChildren[]) => (
-      <Box key={`groups-${tab}`} flexDirection="column" gap={1}>
-        {items}
-      </Box>
-    )
-    // a choice of a few, beside its name
-    const choice = (
-      key: string,
-      label: string,
-      value: string,
-      options: [string, string][],
-      onSelect: (v: string) => unknown,
-    ) =>
-      field(
-        `sel-${key}`,
-        label,
-        <Select key={key} value={value} options={options.map(([value, label]) => ({ value, label }))} onSelect={v => void onSelect(v)} />,
-      )
-    const tab = TABS.some(t => t.id === shownNow.tab) ? (shownNow.tab as string) : TABS[0]!.id
-
-    // what the look stands on, whether it has changed, and what can be done
-    const ready = READY.find(p => p.name === now.ready)
-    const naming =
-      now.naming === 'new' || now.naming === 'rename' ? (
-        <Box key="naming" flexDirection="column" gap={1}>
-          <Input
-            key="preset-name"
-            label="Название"
-            placeholder="Имя пресета"
-            submitLabel="ОК"
-            value={now.naming === 'rename' ? now.preset : ''}
-            autoFocus
-            onSubmit={text => void name(text)}
-          />
-          <Button key="naming-cancel" plain dimColor label="Отмена" onPress={() => void open('')} />
-        </Box>
-      ) : undefined
-
-    const actions =
-      now.naming === 'delete' ? (
-        <Box key="actions" flexDirection="row" flexWrap="wrap" gap={1}>
-          <Button key="delete-yes" label={`Удалить «${now.preset}»`} onPress={() => void remove()} />
-          <Button key="delete-no" plain dimColor label="Отмена" onPress={() => void open('')} />
-        </Box>
-      ) : (
-        <Box key="actions" flexDirection="row" flexWrap="wrap" gap={1}>
-          {changed && preset !== undefined && (
-            <Button key="save" variant="primary" label="Сохранить" onPress={() => void save()} />
-          )}
+      const head = (
+        <Box key={`colour-head-${part.key}`} flexDirection="row" alignItems="center" gap={1}>
           <Button
-            key="save-new"
-            plain={!changed || preset !== undefined ? true : undefined}
-            dimColor={!changed || preset !== undefined}
-            variant={changed && preset === undefined ? 'primary' : undefined}
-            label={preset === undefined ? 'Сохранить копию…' : 'Копия…'}
-            onPress={() => void open('new')}
-          />
-          {changed && <Button key="revert" plain dimColor label="Отменить" onPress={() => void revert()} />}
-          {!changed && preset !== undefined && (
-            <Button key="rename" plain dimColor label="Переименовать" onPress={() => void open('rename')} />
-          )}
-          {!changed && preset !== undefined && (
-            <Button key="delete" plain dimColor label="Удалить" onPress={() => void open('delete')} />
-          )}
+            key={`open-${part.key}`}
+            plain
+            onPress={() => {
+              // the live colour is aimed at the part as its picker opens, so the
+              // first drag shows at once
+              if (!isOpen) {
+                void aim($, slotOfPart(part.key))
+              }
+              void unfold({ open: isOpen ? '' : part.key })
+            }}
+          >
+            <Text backgroundColor={hex}>{'  '}</Text>
+            <Text>{`  ${part.label}`}</Text>
+          </Button>
+          <Box flexGrow={1} />
+          {isSet ? <Text tabular>{hex.toUpperCase()}</Text> : <Text dimColor>{source.toLowerCase()}</Text>}
+          {isSet && <Button key={`own-${part.key}`} plain dimColor label="Сброс" onPress={() => void ownColour(part.key)} />}
         </Box>
       )
-
-    return (
-      <Box flexDirection="column" gap={1}>
-        {group(
-          'look',
-          undefined,
-          [
-            field('look', 'Тема', <Select
-              key="look"
+      return (
+        <Box
+          key={`part-${part.key}`}
+          flexDirection="column"
+          gap="xs"
+          {...(isOpen ? { borderStyle: 'round', borderDimColor: true, paddingX: 1, paddingY: 1 } : {})}
+        >
+          {head}
+          {hint !== undefined && !isOpen && (
+            <Box key={`hint-${part.key}`} paddingLeft={4}>
+              {note(`hint-${part.key}`, hint)}
+            </Box>
+          )}
+          {isOpen && Client !== undefined && (
+            <Client key={`picker-${part.key}`} module="./picker.tsx" props={{ hex }} width="100%" height={7} />
+          )}
+          {isOpen && (
+            <Input
+              key={`hex-${part.key}-${hex}`}
               label=""
-              value={preset !== undefined ? `p:${preset.name}` : ready !== undefined ? `r:${ready.name}` : `t:${look.id}`}
-              options={[
-                ...LOOKS.map(l => ({ value: `t:${l.id}`, label: l.name })),
-                ...READY.map(p => ({ value: `r:${p.name}`, label: `Готовый: ${p.name}` })),
-                ...now.presets.map(p => ({ value: `p:${p.name}`, label: `Мой: ${p.name}` })),
-              ]}
-              onSelect={value => void pick(value)}
-            />),
-            changed && <Text dimColor size="footnote">Есть несохранённые изменения</Text>,
-            naming ?? actions,
-          ],
-        )}
-        <Box key="scope-footer" flexDirection="column" paddingX={1}>
-          <Text dimColor size="footnote">
-            {where === 'own' ? 'Своя тема в этой сессии' : 'Общая тема · правки останутся здесь'}
-            {others > 0 ? ` · других со своей темой: ${others}` : ''}
-          </Text>
-          {(where === 'own' || others > 0) && (
-            <Box key="scope" flexDirection="row" gap={1}>
-              <Button key="to-all" plain dimColor label="Во всех" onPress={() => void spread($, now, 'all')} />
-              {where === 'own' && (
-                <Button key="to-free" plain dimColor label="Где нет своей" onPress={() => void spread($, now, 'free')} />
-              )}
-              {where === 'own' && <Button key="rejoin" plain dimColor label="К общей" onPress={() => void rejoin($)} />}
+              placeholder="#1a2b3c"
+              submitLabel="Готово"
+              value={hex}
+              onSubmit={text => void typeColour(part.key, text)}
+            />
+          )}
+          {isOpen && isSet && (
+            <Box key={`back-${part.key}`} flexDirection="row">
+              <Button key={`take-${part.key}`} plain label={source} onPress={() => void ownColour(part.key)} />
             </Box>
           )}
         </Box>
+      )
+    }
 
-        <Box key="tabs" flexDirection="row" justifyContent="space-between" gap={0} paddingX={1} borderStyle="round" borderDimColor>
-          {TABS.map(t => (
-            <Button
-              key={`tab-${t.id}`}
-              label={t.label}
-              plain
-              dimColor={t.id !== tab}
-              onPress={() => void unfold({ tab: t.id })}
-            >
-              <Text bold={t.id === tab} dimColor={t.id !== tab}>{t.label}</Text>
-            </Button>
-          ))}
+    const column = (key: string, items: RenderChildren[]) => (
+      <Box key={`column-${key}`} flexDirection="column" gap="sm">
+        {items}
+      </Box>
+    )
+
+    // ---- a section ----
+
+    const header = (title: string, beta = false) => (
+      <Box key="section-head" flexDirection="column" gap="xs">
+        <Box flexDirection="row">
+          <Button key="back" plain label="‹ Drift" onPress={() => void unfold({ section: '', open: '' })} />
         </Box>
-
-        {tab === 'colors' &&
-          groups(
-            group(
-              'colours',
-              undefined,
-              [
-                colorRow(partOf('page')),
-                colorRow(partOf('glyph')),
-                colorRow(partOf('light')),
-              ],
-            ),
-            group(
-              'light',
-              'Свет',
-              [
-                slider(LIGHT),
-                slider(GLINT),
-              ],
-            ),
+        <Box flexDirection="row" alignItems="flex-end" gap={1}>
+          <Text size="title" weight="semibold">
+            {title}
+          </Text>
+          {beta && (
+            <Text dimColor size="footnote">
+              бета
+            </Text>
           )}
+        </Box>
+      </Box>
+    )
 
-        {tab === 'sharks' &&
-          groups(
-            group(
-              'sharks',
-              undefined,
-              [
-                choice('sharks', 'Сколько', String(sharks), [['0', 'нет'], ['1', 'одна'], ['2', 'две']], v =>
-                  change({ mode: Number(v) + 3 * glass }),
-                ),
-                slider(SWIM),
-                sharks === 2 &&
-                  choice('pair', 'Цвета', String(now.knobs.pair >= 0.5 ? 1 : 0), [['0', 'одни на двоих'], ['1', 'у каждой свои']], v =>
-                    change({ pair: Number(v) }),
-                  ),
-              ],
-            ),
-            group(
-              'paint',
-              paired ? 'Первая акула' : 'Окраска',
-              [
-                colorRow(partOf('shark')),
-                colorRow(partOf('tail')),
-                !paired && tailRange,
-              ],
-              now.colors.tail === undefined ? 'Выбери цвет хвоста для плавного перехода от головы.' : undefined,
-            ),
-            paired &&
-              group(
-                'paint2',
-                'Вторая акула',
-                [
-                  colorRow(partOf('shark2')),
-                  colorRow(partOf('tail2')),
-                  tailRange,
-                ],
-                tailRange !== undefined ? 'Переход от головы к хвосту общий для обеих.' : undefined,
-              ),
-            group(
-              'shark-more',
-              undefined,
-              [
-                more('shark-more', shownNow.sharkMore, () => void unfold({ sharkMore: !shownNow.sharkMore })),
-                shownNow.sharkMore && slider(GLOW),
-                shownNow.sharkMore && slider(RIM),
-                shownNow.sharkMore && slider(SHEEN),
-                shownNow.sharkMore && slider(OUTLINE),
-              ],
-            ),
+    if (section === 'sharks') {
+      const paired = sharks === 2 && now.knobs.pair >= 0.5
+      const second = paired && shownNow.second === true
+      const headPart = partOf(second ? 'shark2' : 'shark')
+      const tailPart = partOf(second ? 'tail2' : 'tail')
+      const from = now.knobs.tailFrom
+      const to = now.knobs.tailTo
+      return (
+        <Box flexDirection="column" gap={1}>
+          {header('Акулы')}
+          {field(
+            'sharks',
+            'Сколько',
+            segments('sharks', String(sharks), [['0', 'Ни одной'], ['1', 'Одна'], ['2', 'Две']], v => change({ mode: Number(v) + 3 * glass })),
           )}
+          {field(
+            'glass',
+            'Как нарисованы',
+            segments('glass', String(glass), [['0', 'Символами'], ['1', 'Как стекло']], v => change({ mode: sharks + 3 * Number(v) })),
+          )}
+          {sharks === 2 &&
+            field(
+              'pair',
+              'Окраска',
+              segments('pair', String(paired ? 1 : 0), [['0', 'Одна на двоих'], ['1', 'У каждой своя']], v => change({ pair: Number(v) })),
+            )}
+          {paired &&
+            segments('which', second ? '2' : '1', [['1', 'Первая'], ['2', 'Вторая']], v => unfold({ second: v === '2', open: '' }))}
+          {column('paint', [
+            <Box key="range-head" flexDirection="row" justifyContent="space-between">
+              <Text>Переход головы в хвост</Text>
+              <Text dimColor tabular>{`${Math.round(from * 100)}–${Math.round(to * 100)} %`}</Text>
+            </Box>,
+            Client !== undefined && (
+              <Client
+                key="range-tail"
+                module="./range.tsx"
+                props={{ from, to, head: paint[headPart.key], tail: paint[tailPart.key] }}
+                width="100%"
+                height={2}
+              />
+            ),
+            now.colors[tailPart.key] === undefined && note('range', 'Дай хвосту свой цвет, и голова плавно перейдёт в него.'),
+            colorRow(headPart),
+            colorRow(tailPart),
+          ])}
+          {label('look', 'Вид')}
+          {column('sharks-knobs', [slider(SWIM), slider(GLOW), slider(RIM), slider(SHEEN), slider(OUTLINE)])}
+        </Box>
+      )
+    }
 
-        {tab === 'water' &&
-          groups(
-            group(
-              'water',
-              undefined,
-              [
-                choice('glass', 'Вид', String(glass), [['0', 'символами'], ['1', 'как стекло']], v =>
-                  change({ mode: sharks + 3 * Number(v) }),
-                ),
-                slider(RIPPLE),
-                slider(SPLASH),
-              ],
+    if (section === 'water') {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {header('Вода и поле')}
+          {label('colours', 'Цвета')}
+          {column('colours', [
+            colorRow(partOf('page'), 'и подложка под чатом'),
+            colorRow(partOf('glyph')),
+            colorRow(partOf('light'), 'пена, вспышки и пятно света'),
+          ])}
+          {label('field', 'Поле')}
+          {column('field', [
+            field(
+              'style',
+              'Из чего',
+              segments('style', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'Символы'], ['1', 'Блоки']], v => change({ style: Number(v) })),
             ),
-            group(
-              'life',
-              'Жизнь в воде · бета',
-              [
-                choice('bubbles', 'Пузырьки', String(now.knobs.bubbles >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'поднимаются']], v =>
-                  change({ bubbles: Number(v) }),
-                ),
-                choice('kelp', 'Водоросли', String(now.knobs.kelp >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'качаются на дне']], v =>
-                  change({ kelp: Number(v) }),
-                ),
-              ],
-              'Пузырьки и водоросли обходят акул стороной.',
+            field(
+              'palette',
+              'Палитра символов',
+              <Select
+                key="palette"
+                label=""
+                value={String(now.knobs.palette)}
+                options={LOOKS.map(l => ({ value: String(l.knobs.palette), label: l.name }))}
+                onSelect={v => void change({ palette: Number(v) })}
+              />,
             ),
-          )}
+            slider(BRIGHT),
+            slider(SHADE),
+          ])}
+          {label('water', 'Вода')}
+          {column('water', [slider(RIPPLE), slider(SPLASH), slider(PACE), slider(GLINT), slider(LIGHT)])}
+          {label('life', 'Жизнь')}
+          {column('life', [toggle('bubbles', 'Пузыри'), toggle('kelp', 'Водоросли на дне')])}
+        </Box>
+      )
+    }
 
-        {tab === 'rain' &&
-          groups(
-            group(
-              'rain',
-              undefined,
-              [
-                choice('rain', 'Дождь', String(now.knobs.rain >= 0.5 ? 1 : 0), [['0', 'нет'], ['1', 'идёт']], v =>
-                  change({ rain: Number(v) }),
-                ),
-                now.knobs.rain >= 0.5 &&
-                  choice(
-                    'rain-kind',
-                    'Вид',
-                    rainKind,
-                    [
-                      ['right', 'косой /'],
-                      ['straight', 'прямой |'],
-                      ['left', 'косой \\'],
-                      ['drops', 'только капли'],
-                      ...(rainKind === 'own' ? [['own', 'свой наклон'] as [string, string]] : []),
-                    ],
-                    v => pickRainKind(v),
-                  ),
-                now.knobs.rain >= 0.5 && slider(DENSITY),
-                now.knobs.rain >= 0.5 && colorRow(partOf('drops')),
-              ],
-              'Бета. Идёт слева и справа от текста, не попадая ни на текст, ни на акул.',
-            ),
-            now.knobs.rain >= 0.5 &&
-              group(
-                'rain-hits',
-                'При падении',
-                [
-                  choice('rain-splash', 'Брызги', String(now.knobs.rainSplash >= 0.5 ? 1 : 0), [['1', 'есть'], ['0', 'нет']], v =>
-                    change({ rainSplash: Number(v) }),
-                  ),
-                  slider(RING_SIZE),
-                  slider(RING_TIME),
-                  colorRow(partOf('rings')),
-                ],
-                'При нулевом радиусе кольца исчезают.',
-              ),
-            now.knobs.rain >= 0.5 &&
-              group(
-                'rain-more',
-                undefined,
-                [
-                  more('rain-more', shownNow.rainMore === true, () => void unfold({ rainMore: shownNow.rainMore !== true })),
-                  shownNow.rainMore === true && slider(LEAN),
-                  shownNow.rainMore === true && slider(LENGTH),
-                  shownNow.rainMore === true && slider(STIR),
-                ],
-                shownNow.rainMore === true ? 'Длина струй 0 — только капли. Волны от капель расходятся по всей воде, как от клика.' : undefined,
-              ),
-          )}
+    if (section === 'rain') {
+      const raining = now.knobs.rain >= 0.5
+      return (
+        <Box flexDirection="column" gap={1}>
+          {header('Дождь', true)}
+          {toggle('rain', 'Идёт дождь')}
+          {!raining && note('rain-off', 'Идёт слева и справа от текста, не задевая ни текст, ни акул.')}
+          {raining && label('colours', 'Цвета')}
+          {raining && column('colours', [colorRow(partOf('drops')), colorRow(partOf('rings'))])}
+          {raining && label('streaks', 'Струи')}
+          {raining && column('streaks', [slider(DENSITY, { unit: ' в с' }), slider(LEAN, { centre: true }), slider(LENGTH)])}
+          {raining && label('hits', 'Когда капля падает')}
+          {raining &&
+            column('hits', [toggle('rainSplash', 'Всплески'), slider(RING_SIZE), slider(RING_TIME, { unit: ' с' }), slider(STIR)])}
+        </Box>
+      )
+    }
 
-        {tab === 'glyphs' &&
-          groups(
-            group(
-              'glyphs',
-              undefined,
-              [
-                choice('style', 'Вид', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'символы'], ['1', 'блоки']], v =>
-                  change({ style: Number(v) }),
-                ),
-                slider(BRIGHT),
-                slider(SHADE),
-                slider(PACE),
-              ],
-              'За текстом можно приглушить символы.',
-            ),
+    // ---- the first screen ----
+
+    // the strip of sea, in the colours as they stand
+    const preview =
+      Client !== undefined ? (
+        <Client
+          key="preview"
+          module="./preview.tsx"
+          props={{
+            page: paint.page,
+            glyph: paint.glyph,
+            light: paint.light,
+            head: paint.shark,
+            tail: paint.tail,
+            head2: sharks === 2 && now.knobs.pair >= 0.5 ? paint.shark2 : paint.shark,
+            tail2: sharks === 2 && now.knobs.pair >= 0.5 ? paint.tail2 : paint.tail,
+            from: now.knobs.tailFrom,
+            to: now.knobs.tailTo,
+            sharks,
+            blocks: now.knobs.style >= 0.5,
+          }}
+          width="100%"
+          height={6}
+        />
+      ) : undefined
+
+    const tiles =
+      Client !== undefined ? (
+        <Client
+          key="tiles"
+          module="./tiles.tsx"
+          props={{
+            tiles: LOOKS.map(l => ({ id: l.id, name: l.name, page: l.anchors['surface-0'] ?? l.colors.page, ink: l.colors.glyph })),
+            on: look.id,
+            accent: look.accent,
+            line: isDark ? '#3a3a44' : '#c9ccd4',
+          }}
+          width="100%"
+          height={3}
+        />
+      ) : (
+        <Select
+          key="look"
+          label=""
+          value={look.id}
+          options={LOOKS.map(l => ({ value: l.id, label: l.name }))}
+          onSelect={v => void pick(`t:${v}`)}
+        />
+      )
+
+    // the name field, for a new preset or a new name
+    const naming =
+      now.naming === 'new' ? (
+        <Box key="naming" flexDirection="column" gap="xs">
+          <Input key="preset-name" label="" placeholder="Название набора" submitLabel="Сохранить" value="" autoFocus onSubmit={text => void create(text)} />
+          <Box flexDirection="row">
+            <Button key="naming-cancel" plain dimColor label="Отмена" onPress={() => void open('')} />
+          </Box>
+        </Box>
+      ) : undefined
+
+    // what changed, and the way to keep it or undo it
+    const changes = changed && (
+      <Box key="changes" flexDirection="column" gap="xs" borderStyle="round" borderColor={look.accent} paddingX={1} paddingY={1}>
+        <Text>{`Изменено: ${changesText(changesOf(now))}`}</Text>
+        {naming ?? (
+          <Box key="changes-actions" flexDirection="row" flexWrap="wrap" gap={1}>
+            {preset !== undefined ? (
+              <Button key="save" variant="primary" label={`Сохранить в «${preset.name}»`} onPress={() => void save()} />
+            ) : (
+              <Button key="save-new" variant="primary" label="Сохранить набором" onPress={() => void open('new')} />
+            )}
+            <Button key="revert" label="Отменить" onPress={() => void revert()} />
+          </Box>
+        )}
+      </Box>
+    )
+
+    // a preset: its name, and at the right three of its colours; the one in use
+    // framed in the accent
+    const presetRow = (value: string, name: string, p: Pick<Preset, 'look' | 'colors'>, isOn: boolean, own: boolean) => {
+      const c = paintOf(p)
+      return (
+        <Box
+          key={`preset-${value}`}
+          flexDirection="row"
+          alignItems="center"
+          gap={1}
+          paddingX={1}
+          borderStyle="round"
+          borderColor={isOn ? look.accent : 'transparent'}
+        >
+          <Button key={`pick-${value}`} plain onPress={() => void (isOn ? undefined : pick(value))}>
+            <Text bold={isOn}>{name}</Text>
+            {own && <Text dimColor size="footnote">{'  ваш'}</Text>}
+          </Button>
+          <Box flexGrow={1} />
+          <Text backgroundColor={c.page}>{' '}</Text>
+          <Text backgroundColor={c.glyph}>{' '}</Text>
+          <Text backgroundColor={c.shark}>{' '}</Text>
+        </Box>
+      )
+    }
+    // under the own preset in use: its name to change, and the way to delete it
+    const ownTools =
+      preset === undefined ? undefined : now.naming === 'delete' ? (
+        <Box key="own-tools" flexDirection="row" flexWrap="wrap" gap={1} paddingX={1}>
+          <Button key="delete-yes" label={`Удалить «${preset.name}»`} onPress={() => void remove()} />
+          <Button key="delete-no" plain dimColor label="Оставить" onPress={() => void open('')} />
+        </Box>
+      ) : (
+        <Box key="own-tools" flexDirection="column" gap="xs" paddingX={1}>
+          <Input
+            key={`rename-${preset.name}`}
+            label=""
+            placeholder="Название набора"
+            submitLabel="Переименовать"
+            value={preset.name}
+            onSubmit={text => void rename(text)}
+          />
+          <Box flexDirection="row">
+            <Button key="delete" plain dimColor label="Удалить набор" onPress={() => void open('delete')} />
+          </Box>
+        </Box>
+      )
+    const presetList = (
+      <Box key="presets" flexDirection="column">
+        {READY.map(p => presetRow(`r:${p.name}`, p.name, p, ready?.name === p.name, false))}
+        {now.presets.flatMap(p => [
+          presetRow(`p:${p.name}`, p.name, p, preset?.name === p.name, true),
+          ...(preset?.name === p.name && ownTools !== undefined ? [ownTools] : []),
+        ])}
+      </Box>
+    )
+
+    // where the look is in force, and the ways to move it
+    const scopeBlock =
+      where === 'own' ? (
+        <Box key="scope" flexDirection="column" gap="xs">
+          <Text>У этой сессии свой вид</Text>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            <Button key="rejoin" label="Вернуть общий" onPress={() => void rejoin($)} />
+          </Box>
+          <Select
+            key="spread"
+            label=""
+            value="here"
+            options={[
+              { value: 'here', label: 'Отдать этот вид…' },
+              { value: 'all', label: 'Всем сессиям, и со своим тоже' },
+              { value: 'free', label: 'Только где нет своего' },
+            ]}
+            onSelect={v => void (v === 'all' || v === 'free' ? spread($, now, v) : undefined)}
+          />
+        </Box>
+      ) : (
+        <Box key="scope" flexDirection="column" gap="xs">
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+            <Text dimColor>Вид общий для всех сессий</Text>
+            <Button key="own" label="Свой для этой" onPress={() => void spread($, now, 'here')} />
+          </Box>
+          {others > 0 && (
+            <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+              <Text dimColor size="footnote">{`Свой вид ещё у сессий: ${others}`}</Text>
+              <Button key="to-all" plain dimColor label="Сделать общим везде" onPress={() => void spread($, now, 'all')} />
+            </Box>
           )}
+        </Box>
+      )
+
+    // a section's row: its name and what it holds now; the rain's with its switch
+    const nav = (to: Section, title: string, summary: string, extra?: RenderChildren) => (
+      <Box key={`nav-${to}`} flexDirection="row" alignItems="center" gap={1}>
+        <Box flexDirection="column" flexGrow={1}>
+          <Box flexDirection="row" alignItems="flex-end" gap={1}>
+            <Button key={`go-${to}`} plain onPress={() => void unfold({ section: to, open: '' })}>
+              <Text weight="medium">{title}</Text>
+            </Button>
+            {to === 'rain' && (
+              <Text dimColor size="footnote">
+                бета
+              </Text>
+            )}
+          </Box>
+          <Text dimColor size="footnote">
+            {summary}
+          </Text>
+        </Box>
+        {extra}
+        <Button key={`go-${to}-chevron`} plain dimColor label="›" onPress={() => void unfold({ section: to, open: '' })} />
+      </Box>
+    )
+    const k = now.knobs
+    const rainSwitch =
+      Client !== undefined ? (
+        <Client key="switch-rain" module="./switch.tsx" props={{ on: k.rain >= 0.5, ...sliderColours }} width={5} height={1} />
+      ) : undefined
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Text size="title" weight="semibold">
+          Drift
+        </Text>
+        {preview}
+        {changes}
+        {label('look', 'Основа')}
+        {tiles}
+        {label('presets', 'Набор')}
+        {presetList}
+        {!changed && (naming ?? (
+          <Box key="new-preset" flexDirection="row">
+            <Button key="new" plain label="Новый набор из текущего" onPress={() => void open('new')} />
+          </Box>
+        ))}
+        {scopeBlock}
+        <Box key="sections" flexDirection="column" gap="sm" paddingTop={1}>
+          {nav(
+            'water',
+            'Вода и поле',
+            [`рябь ${k.ripple.toFixed(1)}`, k.style >= 0.5 ? 'блоки' : 'символы', ...(k.bubbles >= 0.5 ? ['пузыри'] : []), ...(k.kelp >= 0.5 ? ['водоросли'] : [])].join(' · '),
+          )}
+          {nav(
+            'sharks',
+            'Акулы',
+            sharks === 0 ? 'нет' : [sharks === 1 ? 'одна' : 'две', glass ? 'стекло' : 'символами', `скорость ${k.swim.toFixed(1)}`].join(' · '),
+          )}
+          {nav('rain', 'Дождь', k.rain >= 0.5 ? `густота ${Math.round(k.rainDensity)} · ${k.rainSplash >= 0.5 ? 'со всплесками' : 'без всплесков'}` : 'выключен', rainSwitch)}
+        </Box>
       </Box>
     )
   })
