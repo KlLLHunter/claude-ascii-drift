@@ -855,10 +855,15 @@ const clock: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
 // the app lays out a new session, the Svg's picture lags the window and the
 // glyphs read from the wrong place (whole rows of the atlas in stripes), so
 // the field fades in only once that has settled. x: the seconds, yz: the size.
+// w: the finest pixel seen at this size, in points: the app may go on to draw
+// the backdrop at a fraction of the screen's pixels, and the glyphs keep the
+// size they had at full sharpness.
 const settle: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
   const was = settle.at(vec2(0, 0))
   const changed = step(0.5, abs(size.x - was.y) + abs(size.y - was.z))
-  return vec4((was.x + min(dt, 0.1)) * (1 - changed), size.x, size.y, 1)
+  const fresh = max(changed, step(was.w, 0))
+  const finest = mix(min(was.w, px), px, fresh)
+  return vec4((was.x + min(dt, 0.1)) * (1 - changed), size.x, size.y, finest)
 })
 
 export default shader({
@@ -887,10 +892,10 @@ export default shader({
       )
       const at = vec2(p.point + slope * 22 * glassy)
       // the cell's size here: 8 points, or MIN_CELL_PX pixels where that is more;
-      // never over MIN_CELL_PX points, for the app may draw the backdrop at a
-      // fraction of the screen's pixels for a while (or for good), and a pixel
-      // then is several points wide
-      const cellH = min(max(DCH, MIN_CELL_PX * px), MIN_CELL_PX)
+      // the pixel is the finest seen (see settle), for the app may draw the
+      // backdrop at a fraction of the screen's pixels for a while, and never
+      // over MIN_CELL_PX points
+      const cellH = min(max(DCH, MIN_CELL_PX * settle.at(vec2(0, 0)).w), MIN_CELL_PX)
       const cellW = cellH * (DCW / DCH)
       const zoom = ACW / cellW
       const cell = vec2(floor(at.x / cellW), floor(at.y / cellH))
