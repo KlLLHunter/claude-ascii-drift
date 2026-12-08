@@ -52,7 +52,7 @@ const ATLAS_ROWS = 60
 // The screen grid, in points: each cell draws one atlas glyph shrunk to fit.
 // A cell is 8 points tall, and never under MIN_CELL_PX of the screen's own
 // pixels: at 100% scaling 8 points is 8 pixels, too few to read a glyph, so
-// there the cells grow (see cellH).
+// there the cells grow (see cellH), though never past MIN_CELL_PX points.
 const DCW = 4.32
 const DCH = 8
 const MIN_CELL_PX = 11
@@ -886,8 +886,11 @@ export default shader({
         wave.sample(vec2(p.uv + wy)).x - wave.sample(vec2(p.uv - wy)).x,
       )
       const at = vec2(p.point + slope * 22 * glassy)
-      // the cell's size here: 8 points, or MIN_CELL_PX pixels where that is more
-      const cellH = max(DCH, MIN_CELL_PX * px)
+      // the cell's size here: 8 points, or MIN_CELL_PX pixels where that is more;
+      // never over MIN_CELL_PX points, for the app may draw the backdrop at a
+      // fraction of the screen's pixels for a while (or for good), and a pixel
+      // then is several points wide
+      const cellH = min(max(DCH, MIN_CELL_PX * px), MIN_CELL_PX)
       const cellW = cellH * (DCW / DCH)
       const zoom = ACW / cellW
       const cell = vec2(floor(at.x / cellW), floor(at.y / cellH))
