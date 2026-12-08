@@ -1573,17 +1573,6 @@ export const register: Register = on => {
               'Из чего',
               segments('style', String(now.knobs.style >= 0.5 ? 1 : 0), [['0', 'Символы'], ['1', 'Блоки']], v => change({ style: Number(v) })),
             ),
-            field(
-              'palette',
-              'Палитра символов',
-              <Select
-                key="palette"
-                label=""
-                value={String(now.knobs.palette)}
-                options={LOOKS.map(l => ({ value: String(l.knobs.palette), label: l.name }))}
-                onSelect={v => void change({ palette: Number(v) })}
-              />,
-            ),
             slider(BRIGHT),
             slider(SHADE),
           ])}
