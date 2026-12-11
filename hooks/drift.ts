@@ -729,7 +729,9 @@ function sharkFrame(centre: vec2, t: number, sk: number, sc: number, beat: numbe
 }
 
 // RAIN on the water either side of the chat, seen from above like the rest:
-// drop n lands at second n / rate, at dropAt(n). It falls as a streak that
+// drop n lands at second n / RAIN_MOST, at dropAt(n), and falls only if
+// dropFalls(n): the density picks how many of them, never when or where, so
+// a change of density adds or takes away drops and leaves the rest be. It falls as a streak that
 // may lean, may splash where it lands, and a small ring of dots spreads from
 // there and fades; it may also stir the water itself (see wave). Its knobs
 // come as entries of `paint`: RAIN_SHAPE (how many a second, the lean, the
@@ -744,9 +746,12 @@ const RAIN_RING = 12
 const RAIN_FALL = 1000
 const RAIN_SHOWN = 0.2
 const SPLASH_FOR = 0.1
-// drops looked at a cell: those landed lately, then those falling
+// drops looked at a cell: those landed lately, then those falling, at the
+// most drops a second; a ring has faded by the time its drop is RAIN_PAST old
+const RAIN_MOST = 60
 const RAIN_PAST = 32
 const RAIN_AHEAD = 12
+const RING_GONE = RAIN_PAST / RAIN_MOST
 // tone's rain: 0 none, 1 rain, 2 rain that splashes
 function rainOn(): number {
   return step(0.5, knobRain())
@@ -757,6 +762,11 @@ function rainSplashes(): number {
 // drops a second, 4 to 60
 function rainRate(): number {
   return 4 + 56 * painted(RAIN_SHAPE).x
+}
+// whether drop n falls: as many of them as the density asks, each always the
+// same way at a given density
+function dropFalls(n: number): number {
+  return step(hash1(n * 3.7 + 11.3) * RAIN_MOST, rainRate())
 }
 // columns the streak leans a row up, -1 to 1
 function rainLean(): number {
@@ -835,9 +845,8 @@ const wave: Buffer = buffer({ scale: 0.25, float: 16, repeat: 2 }, p => {
     h += glide * moved * 0.002 * knobRipple() * exp(-(d * d) / (7 * 7))
   }
   // a raindrop landing this frame, where the rain stirs the water
-  const rate = rainRate()
-  const due = floor(time * rate)
-  const landed = step(0.5, due - floor(max(time - dt, 0) * rate)) * rainOn()
+  const due = floor(time * RAIN_MOST)
+  const landed = step(0.5, due - floor(max(time - dt, 0) * RAIN_MOST)) * rainOn() * dropFalls(due)
   const dp = vec2(p.point - dropAt(due) * size)
   h += landed * 0.35 * painted(RAIN_RING).z * exp(-dot(dp, dp) / 16)
   return vec4(h, here.x, 0, 1)
@@ -1012,12 +1021,11 @@ export default shader({
 
       // rain: the streaks of the drops about to land, each falling to where
       // it lands; where one just landed, a splash, then a ring of dots
-      const rainPer = rainRate()
       const lean = rainLean()
       const streakRows = rainRows()
       const reach = ringReach()
       const ringLasts = ringFor()
-      const rainDue = floor(time * rainPer)
+      const rainDue = floor(time * RAIN_MOST)
       let rainHit = 0
       let rainGroup = 0
       let rainA = 0
@@ -1025,31 +1033,32 @@ export default shader({
       let ringGlow = 0
       for (const j of range(0, RAIN_PAST + RAIN_AHEAD)) {
         const drop = rainDue - (RAIN_PAST - 1) + j
-        const toGo = drop / rainPer - time
+        const toGo = drop / RAIN_MOST - time
         const since = -toGo
+        const falls = dropFalls(drop)
         const landAt = dropAt(drop)
         const landCell = vec2(floor((landAt.x * size.x) / cellW), floor((landAt.y * size.y) / cellH))
         // rows above where it lands: its head, then its tail above that
         const above = cell.y - landCell.y - (toGo * RAIN_FALL) / cellH
         const onLine = 1 - step(0.5, abs(cell.x - (landCell.x + floor(lean * (cell.y - landCell.y) + 0.5))))
         const streak =
-          step(0.0001, toGo) * (1 - step(RAIN_SHOWN, toGo)) * step(0, above) * (1 - step(streakRows, above)) * onLine
+          falls * step(0.0001, toGo) * (1 - step(RAIN_SHOWN, toGo)) * step(0, above) * (1 - step(streakRows, above)) * onLine
         // o, then .
         const atLand = 1 - step(0.5, abs(cell.x - landCell.x) + abs(cell.y - landCell.y))
-        const splash = rainSplashes() * step(0, since) * (1 - step(SPLASH_FOR, since)) * atLand
+        const splash = falls * rainSplashes() * step(0, since) * (1 - step(SPLASH_FOR, since)) * atLand
         // the ring: cells whose middle is as far from where it landed as the
         // ring has spread, in points
         const spread = clamp(since / ringLasts, 0, 1)
         const off = vec2((cell.x - landCell.x) * cellW, (cell.y - landCell.y) * cellH)
         const startR = min(cellW * 0.8, reach)
         const ring =
-          step(1, reach) * step(SPLASH_FOR * 0.6 * rainSplashes(), since) * (1 - step(ringLasts, since)) *
+          falls * step(1, reach) * step(SPLASH_FOR * 0.6 * rainSplashes(), since) * (1 - step(ringLasts, since)) *
           (1 - atLand * rainSplashes()) *
           (1 - step(cellW * 0.6, abs(length(off) - (startR + spread * (reach - startR)))))
         // a ring keeps the glyphs it passes over and lights them in its
         // colour (see useRing): a glyph of its own, smaller than the field's,
         // drew the ring darker than the water round it
-        ringGlow = max(ringGlow, ring * (1 - spread * spread))
+        ringGlow = max(ringGlow, ring * (1 - spread * spread) * (1 - smoothstep(RING_GONE * 0.75, RING_GONE, since)))
         const hit = max(streak, splash) * (1 - rainHit)
         rainHit = max(rainHit, hit)
         // | straight, / leaning right, \ leaning left
