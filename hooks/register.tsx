@@ -1490,7 +1490,7 @@ export const register: Register = on => {
           )}
           {isOpen && isSet && (
             <Box key={`back-${part.key}`} flexDirection="row">
-              <Button key={`take-${part.key}`} plain label={source} onPress={() => void ownColour(part.key)} />
+              <Button key={`take-${part.key}`} label={`Сбросить — ${source.toLowerCase()}`} onPress={() => void ownColour(part.key)} />
             </Box>
           )}
         </Box>
