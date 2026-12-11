@@ -110,8 +110,10 @@ const REF_FULL = 177
 // form: (sharks * 13 + pace quarters) * 26 + swim tenths. sharks: how many
 // swim (0 to 2); pace (0 to 3): how fast the field's glyphs change; swim (0 to
 // 2.5): how fast the sharks swim, 1 as the routes were made.
-// tone: (rain * 11 + shade tenths) * 16 + slot. rain: 0 none, 1 rain, 2
-// rain that splashes (see RAIN); shade (0 to 1): how calm the page is kept under the text;
+// tone: shade tenths * 16 + slot (once (rain * 11 + shade tenths) * 16 +
+// slot: the rain's switch swept the shade, and the page under the text blinked;
+// the rain's switch is in RAIN_SHAPE now). shade (0 to 1): how calm the page
+// is kept under the text;
 // slot: which entry of `paint` the live colour is for (see paint).
 // waves: bubbles * 441 + ripple tenths * 21 + splash tenths. ripple: how
 // much a moving cursor stirs the water; splash: how big a press is. Each 0
@@ -166,8 +168,13 @@ function toneHigh(): number {
 function knobShade(): number {
   return low(toneHigh(), 11) / 10
 }
+// the rain's switch and its streaks' length share RAIN_SHAPE's z, as
+// (rain * 7 + rows) / 20: rain 0 none, 1 rain, 2 rain that splashes; rows 0 to 6
+function rainShapeZ(): number {
+  return floor(painted(RAIN_SHAPE).z * 20 + 0.5)
+}
 function knobRain(): number {
-  return high(toneHigh(), 11)
+  return floor((rainShapeZ() + 0.5) / 7)
 }
 function knobSlot(): number {
   return low(floor(knob.tone + 0.5), 16)
@@ -774,7 +781,7 @@ function rainLean(): number {
 }
 // the streak's length in rows, 0 to 6: 0, no streak, the drops just land
 function rainRows(): number {
-  return floor(painted(RAIN_SHAPE).z * 6 + 0.5)
+  return rainShapeZ() - knobRain() * 7
 }
 // how far a ring spreads, in points, 0 to 120: 0, no ring
 function ringReach(): number {

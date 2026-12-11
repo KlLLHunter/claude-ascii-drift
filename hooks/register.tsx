@@ -365,7 +365,9 @@ const liveOf = (s: DriftSettings, slot: number): number[] => {
     return rgbOf(paintOf(s)[part.key])
   }
   if (slot === SLOT_RAIN) {
-    return [(k.rainDensity - 4) / 56, (k.rainLean + 1) / 2, k.rainLength / 6]
+    // z: the switch on top of the streaks' length, (rain * 7 + length) / 20
+    const rain = k.rain >= 0.5 ? (k.rainSplash >= 0.5 ? 2 : 1) : 0
+    return [(k.rainDensity - 4) / 56, (k.rainLean + 1) / 2, (rain * 7 + tenths(k.rainLength, 6)) / 20]
   }
   if (slot === SLOT_RING) {
     return [k.ringSize / 120, (k.ringTime - 0.15) / 0.65, k.rainStir]
@@ -552,7 +554,8 @@ const packed = (s: DriftSettings, slot: number) => {
   const [liveR = 0, liveG = 0, liveB = 0] = liveOf(s, slot)
   return {
   form: ((k.mode % 3) * 13 + tenths(k.pace * 4, 12)) * 26 + tenths(k.swim * 10, 25),
-  tone: ((k.rain >= 0.5 ? (k.rainSplash >= 0.5 ? 2 : 1) : 0) * 11 + tenths(k.shade * 10, 10)) * 16 + slot,
+  // the rain's switch is in its swatch (see liveOf): here it swept the shade
+  tone: tenths(k.shade * 10, 10) * 16 + slot,
   // the on/off switches ride on the top of waves and shape (see drift.ts)
   waves: (k.bubbles >= 0.5 ? 441 : 0) + tenths(k.ripple * 10, 20) * 21 + tenths(k.splash * 10, 20),
   lamp: tenths(k.light * 10, 20) * 21 + tenths(k.glint * 20, 20),
@@ -643,7 +646,7 @@ const aimKnob = async ($: Parameters<typeof update>[0], key: keyof Knobs) => {
     await aim($, SLOT_SHADING)
   } else if (key === 'rim' || key === 'sheen' || key === 'pair') {
     await aim($, SLOT_RIM)
-  } else if (key === 'rainDensity' || key === 'rainLean' || key === 'rainLength') {
+  } else if (key === 'rain' || key === 'rainSplash' || key === 'rainDensity' || key === 'rainLean' || key === 'rainLength') {
     await aim($, SLOT_RAIN)
   } else if (key === 'ringSize' || key === 'ringTime' || key === 'rainStir') {
     await aim($, SLOT_RING)
@@ -1520,11 +1523,6 @@ export const register: Register = on => {
             'Сколько',
             segments('sharks', String(sharks), [['0', 'Ни одной'], ['1', 'Одна'], ['2', 'Две']], v => change({ mode: Number(v) + 3 * glass })),
           )}
-          {field(
-            'glass',
-            'Как нарисованы',
-            segments('glass', String(glass), [['0', 'Символами'], ['1', 'Как стекло']], v => change({ mode: sharks + 3 * Number(v) })),
-          )}
           {sharks === 2 &&
             field(
               'pair',
@@ -1577,7 +1575,20 @@ export const register: Register = on => {
             slider(SHADE),
           ])}
           {label('water', 'Вода')}
-          {column('water', [slider(RIPPLE), slider(SPLASH), slider(PACE), slider(GLINT), slider(LIGHT)])}
+          {column('water', [
+            // the water's glass: the ripples bend the grid like a lens and
+            // catch light instead of being drawn in glyphs (rides on mode)
+            field(
+              'glass',
+              'Рябь',
+              segments('glass', String(glass), [['0', 'Символами'], ['1', 'Линзой']], v => change({ mode: sharks + 3 * Number(v) })),
+            ),
+            slider(RIPPLE),
+            slider(SPLASH),
+            slider(PACE),
+            slider(GLINT),
+            slider(LIGHT),
+          ])}
           {label('life', 'Жизнь')}
           {column('life', [toggle('bubbles', 'Пузыри'), toggle('kelp', 'Водоросли на дне')])}
         </Box>
@@ -1834,13 +1845,13 @@ export const register: Register = on => {
           {nav(
             'water',
             'Вода и поле',
-            [`рябь ${k.ripple.toFixed(1)}`, k.style >= 0.5 ? 'блоки' : 'символы', ...(k.bubbles >= 0.5 ? ['пузыри'] : []), ...(k.kelp >= 0.5 ? ['водоросли'] : [])].join(' · '),
+            [`рябь ${k.ripple.toFixed(1)}${glass ? ' линзой' : ''}`, k.style >= 0.5 ? 'блоки' : 'символы', ...(k.bubbles >= 0.5 ? ['пузыри'] : []), ...(k.kelp >= 0.5 ? ['водоросли'] : [])].join(' · '),
             waterBody,
           )}
           {nav(
             'sharks',
             'Акулы',
-            sharks === 0 ? 'нет' : [sharks === 1 ? 'одна' : 'две', glass ? 'стекло' : 'символами', `скорость ${k.swim.toFixed(1)}`].join(' · '),
+            sharks === 0 ? 'нет' : [sharks === 1 ? 'одна' : 'две', `скорость ${k.swim.toFixed(1)}`].join(' · '),
             sharksBody,
           )}
           {nav('rain', 'Дождь', k.rain >= 0.5 ? `густота ${Math.round(k.rainDensity)} · ${k.rainSplash >= 0.5 ? 'со всплесками' : 'без всплесков'}` : 'выключен', rainBody, k.rain >= 0.5 ? 1 : 0)}
