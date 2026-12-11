@@ -50,12 +50,12 @@ const ACH = 30
 // Rows of glyphs in the atlas.
 const ATLAS_ROWS = 60
 // The screen grid, in points: each cell draws one atlas glyph shrunk to fit.
-// A cell is 8 points tall, and never under MIN_CELL_PX of the screen's own
-// pixels: at 100% scaling 8 points is 8 pixels, too few to read a glyph, so
-// there the cells grow (see cellH), though never past MIN_CELL_PX points.
+// A cell is always 8 points tall. It used to grow to 11 of the backdrop's
+// pixels, but the app draws the backdrop at a fraction of the screen's pixels
+// on big windows and while it eases in, so the glyphs grew with it, in every
+// window at once.
 const DCW = 4.32
 const DCH = 8
-const MIN_CELL_PX = 11
 // The space the shark swims in: a 4800 x 2700 page sliced to fill the window.
 const VW = 4800
 const VH = 2700
@@ -855,15 +855,10 @@ const clock: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
 // the app lays out a new session, the Svg's picture lags the window and the
 // glyphs read from the wrong place (whole rows of the atlas in stripes), so
 // the field fades in only once that has settled. x: the seconds, yz: the size.
-// w: the finest pixel seen at this size, in points: the app may go on to draw
-// the backdrop at a fraction of the screen's pixels, and the glyphs keep the
-// size they had at full sharpness.
 const settle: Buffer = buffer({ size: [1, 1], float: 32 }, p => {
   const was = settle.at(vec2(0, 0))
   const changed = step(0.5, abs(size.x - was.y) + abs(size.y - was.z))
-  const fresh = max(changed, step(was.w, 0))
-  const finest = mix(min(was.w, px), px, fresh)
-  return vec4((was.x + min(dt, 0.1)) * (1 - changed), size.x, size.y, finest)
+  return vec4((was.x + min(dt, 0.1)) * (1 - changed), size.x, size.y, 1)
 })
 
 export default shader({
@@ -891,11 +886,8 @@ export default shader({
         wave.sample(vec2(p.uv + wy)).x - wave.sample(vec2(p.uv - wy)).x,
       )
       const at = vec2(p.point + slope * 22 * glassy)
-      // the cell's size here: 8 points, or MIN_CELL_PX pixels where that is more;
-      // the pixel is the finest seen (see settle), for the app may draw the
-      // backdrop at a fraction of the screen's pixels for a while, and never
-      // over MIN_CELL_PX points
-      const cellH = min(max(DCH, MIN_CELL_PX * settle.at(vec2(0, 0)).w), MIN_CELL_PX)
+      // the cell's size here: always 8 points, whatever the backdrop's pixels
+      const cellH = DCH
       const cellW = cellH * (DCW / DCH)
       const zoom = ACW / cellW
       const cell = vec2(floor(at.x / cellW), floor(at.y / cellH))
