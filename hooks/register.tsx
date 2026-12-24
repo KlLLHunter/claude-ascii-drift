@@ -990,8 +990,11 @@ export const register: Register = on => {
       $.ui.toast(unpainted)
     }
     const set = await $.theme.set(themeOf(now))
-    // the reason it is not drawn, or nothing
-    $.ui.status(set.isDrawn ? undefined : set.reason)
+    // the reason it is not drawn, or nothing. A session often starts before its
+    // window attaches: the theme then draws by itself a moment later, and the
+    // line would stay there saying it does not
+    const waits = !set.isDrawn && set.reason.includes('draws when one attaches')
+    $.ui.status(set.isDrawn || waits ? undefined : set.reason)
     await $.command.register({ name: 'drift', description: 'Open the ASCII drift theme settings' })
 
     const live = `${$.plugin.root}/hooks/live-scene.svg`
